@@ -1,0 +1,64 @@
+Title: Underspecification
+Domain: english
+Source: Wikipedia
+
+In theoretical linguistics, underspecification is an analytic strategy in which a linguistic representation omits the value of one or more features, leaving those values to be supplied by general principles (e.g. redundancy rules, harmony, default inheritance, or constraint interaction).
+The term is used in phonology and phonetics for segmental and suprasegmental features, in morphology for partially specified feature bundles in inflection and syncretism (often in analyses of exponent choice),
+and in computational semantics and natural-language processing for representing ambiguities (especially scope) without committing to a fully resolved reading (“scope underspecification”).
+
+
+Phonology
+In phonology, underspecification is often used to distinguish contrastive from predictable feature values in underlying representations. Predictable values may be supplied by redundancy/defaults or by processes such as assimilation and harmony, helping capture patterns over natural classes without listing every feature value in the lexicon.
+
+
+Approaches
+Restricted underspecification holds that features should be underspecified only when their values are predictable from general principles (i.e. redundant or non-contrastive in a given context).
+For example, in many analyses of English vowel systems, lip rounding can be treated as redundant for (most) front vowels, so a representation may omit an explicit [−round] specification for those segments and derive unroundedness by redundancy.
+Radical underspecification allows traditionally binary features to be lexically specified for only one value (often the marked value), with the opposite value supplied by default when no specification is present.
+A frequently discussed illustration involves laryngeal contrast: instead of [+voice] and [−voice], a system may specify only [+voice], treating voicelessness as the default for segments lacking a voicing specification.
+
+
+Tuvan vowel harmony
+In descriptions of Tuvan vowel harmony, a high vowel in certain suffixes alternates in backness and rounding according to its harmonic environment. In one analysis, the suffix vowel is represented as a high vowel unspecified for backness and rounding in the underlying representation, with those values supplied by harmony.
+
+In this analysis, the same underlying high vowel may surface as [i, y, ɯ, u] depending on the harmony class of adjacent vowels.
+Harrison represents the 3rd-person possessive suffix as /-(z)I/, which surfaces with different backness and rounding values in different harmonic environments (examples and transcription conventions follow the source):
+
+These forms illustrate an underspecification analysis of suffix harmony in which a single morphological suffix is associated with an underlying vowel lacking backness and rounding specifications, while the surface values are determined by vowel harmony.
+
+
+Morphology
+In morphology, underspecification is used in analyses where a morpheme is not specified for the full set of morphosyntactic features that characterize the environments in which it can occur. Such partially specified morphemes are therefore compatible with multiple contexts, and the approach is often used to account for syncretism and default realization patterns.
+For example, some analyses of English treat bound-variable singular they as lacking a fixed gender specification in contexts where it can be used with a wide range of antecedents.
+A common illustration in inflectional morphology comes from syncretic paradigms in languages such as German. German determiners, adjectives, and nouns show extensive syncretism across case, number, and gender, and the definite-article paradigm illustrates this pattern:
+
+The paradigm exhibits syncretism, with the same surface form realizing multiple case–number–gender combinations; Die occurs in several nominative/accusative and plural cells, and der occurs in genitive/dative feminine as well as genitive plural.
+Some underspecification-based accounts propose decomposing morphosyntactic categories into smaller binary features, so that rules or morphological exponents can refer to natural classes involved in agreement and syncretism (for example, “non-feminine”) rather than to individual genders.
+In one proposal, German gender is represented using the binary features [±masc] and [±fem], with neuter analyzed as [−masc, −fem] and the combination [+masc, +fem] not used for any gender in the system described.
+
+In such representations, masculine and neuter share the feature [−fem]; this shared specification has been used in analyses of syncretic exponents that are compatible with both genders without being fully specified for gender.
+
+
+Semantics and computational linguistics
+In computational and formal-semantic work, underspecification is often used to represent ambiguities (especially scope) while avoiding an immediate explosion of fully resolved readings. Frameworks such as Minimal recursion semantics encode constraints on scope without forcing a choice among all resolved interpretations, which can be useful for parsing and generation.
+Related work develops solvers and conversions among scope-underspecification formalisms (including MRS-style representations).
+In constraint-based grammar formalisms, a related notion is feature indeterminacy, where an item can satisfy conflicting requirements because its feature value is not fully determined. This has been studied for case and agreement phenomena, and is sometimes contrasted with (or related to) underspecification depending on the formal machinery adopted.
+
+
+See also
+Phoneme § Neutralization and archiphonemes
+Feature structure
+Syncretism
+Scope ambiguity
+Minimal recursion semantics
+
+
+Further reading
+Archangeli, Diana (1988). "Aspects of underspecification theory". Phonology. 5 (2): 183–207. doi:10.1017/S0952675700002268. S2CID 62497254.
+Keating, Patricia A. (1988). "Underspecification in phonetics". Phonology. 5 (2): 275–292. doi:10.1017/S095267570000230X.
+Mohanan, K. P. (1991). "On the bases of radical underspecification". Natural Language and Linguistic Theory. 9 (2): 285–325. doi:10.1007/BF00134678. S2CID 170249977.
+Steriade, Donca (1995). "Underspecification and markedness". In Goldsmith, John A. (ed.). The Handbook of Phonological Theory. Blackwell. pp. 114–174. ISBN 978-0631180623.
+Reiss, Charles (2003). "Deriving the feature-filling / feature-changing contrast: An application to Hungarian vowel harmony". Linguistic Inquiry. 34 (2): 199–224. doi:10.1162/002438903321663389. S2CID 1763401.
+
+
+References

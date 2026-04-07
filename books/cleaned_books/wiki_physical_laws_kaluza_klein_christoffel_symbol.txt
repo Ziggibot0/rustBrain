@@ -1,0 +1,43 @@
+Title: Kaluza-Klein-Christoffel symbol Domain: physical_laws Source: Wikipedia
+In Kaluza-Klein theory, a unification of general relativity and electromagnetism, the five-fimensional Kaluza-Klein-Christoffel symbol is the generalization of the four-dimensional Christoffel symbol.
+They directly appear in the geodesic equations of Kaluza-Klein theory and indirectly through the Kaluza-Klein-Riemann curvature tensor also appear in the Kaluza-Klein-Einstein field equations.
+The Kaluza-Klein-Christoffel symbols are named after Theodor Kaluza, Oskar Klein and Elwin Bruno Christoffel.
+{\displaystyle {\widetilde {g}}_{ab}}
+be the Kaluza-Klein metric.
+The Kaluza-Klein-Christoffel symbols are given by:
+Properties For non-compactified spacetime indices, the Kaluza-Klein-Christoffel symbols don't reduce to the ordinary Christoffel symbols.
+For compactified spacetime indices, the Kaluza-Klein-Christoffel symbols simplify with the cylinder condition:
+Analogous to the ordinary Christoffel symbol, but additionally using the relation
+{\displaystyle {\widetilde {g}}=\phi ^{2}g}
+{\displaystyle {\widetilde {\Gamma }}_{ab}^{a}=\partial _{b}\ln {\sqrt {-{\widetilde {g}}}}=\partial _{b}\ln \left(\phi {\sqrt {-g}}\right).}
+Kaluza-Klein geodesic equation The Kaluza-Klein Christoffel symbols are of particular importance in the Kaluza-Klein geodesic equation, which is the geodesic equation based on the Kaluza-Klein metric.
+These can be separated with respect to non-compactified and compactified spacetime indices with the respective simplifcations of the Kaluza-Klein Christoffel symbols above entering:
+The first equation now contains the ordinary geodesic equation
+with additional terms all coming from the additional dimension.
+The second equation is fully based on it.
+A special case, which strongly simplifies both equations, is when there is no movement in any non-compactified dimension, meaning
+In this case, there is only movement in the compactified dimension.
+The first equation then simplifies to
+which means that (using
+φ ≠ {\displaystyle \phi \neq 0}
+otherwise the Kaluza-Klein metric would become singular) the condition
+φ = {\displaystyle g^{\sigma \kappa }\partial _{\kappa }\phi =0}
+is required for this to stay the case.
+The second equation then simplifies to
+{\displaystyle -\phi A^{\sigma }\partial _{\sigma }\phi }
+is in fact a constant along the geodesic using
+{\displaystyle x^{\mu }=\mathrm {const} }
+and the cylinder condition.
+a ≠ {\displaystyle a\neq 0}
+a solution with additional constants of integration
+{\displaystyle b,c\in \mathbb {R} }
+(which can be determined from the initial values
+This describes an asymptotic stop using
+Literature Overduin, J. M.; Wesson, P. S. (1997).
+Sabine Hossenfelder (2003).
+Schwarze Löcher in Extra-Dimensionen: Eigenschaften und Nachweis (PDF) (PhD thesis) (in German).
+Choquet-Bruhat, Yvonne (2008).
+General Relativity and the Einstein equations.
+Oxford Mathematical Monographs.
+Oxford University Press...
+"Kaluza-Klein Theory" (PDF).

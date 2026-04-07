@@ -1,0 +1,11 @@
+Title: Trimaximal mixing Domain: physical_laws Source: Wikipedia
+Trimaximal mixing (also known as threefold maximal mixing) refers to the highly symmetric, maximally CP-violating, × {\displaystyle 3\times 3}
+fermion mixing configuration, characterised by a unitary matrix (
+) having all its elements equal in modulus (
+) as may be written, e.g.:
+{\displaystyle \omega =\exp(i2\pi /3)}
+are the complex cube roots of unity.
+In the standard PDG convention, trimaximal mixing corresponds to:
+/ {\displaystyle \delta =\pi /2}
+takes its extremal value
+Originally proposed as a candidate lepton mixing matrix, and actively studied as such (and even as a candidate quark mixing matrix), trimaximal mixing is now definitively ruled-out as a phenomenologically viable lepton mixing scheme by neutrino oscillation experiments, especially the Chooz reactor experiment, in favour of the no longer tenable (related) tribimaximal mixing scheme.

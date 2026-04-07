@@ -1,0 +1,132 @@
+Hydrology (from Ancient Greek ὕδωρ (húdōr) 'water' and -λογία (-logía) 'study of') is the scientific study of the movement, distribution, and management of water on Earth and other planets, including the water cycle, water resources, and drainage basin sustainability.
+A practitioner of hydrology is called a hydrologist.
+Hydrologists are scientists studying earth or environmental science, civil or environmental engineering, and physical geography.
+Using various analytical methods and scientific techniques, they collect and analyze data to help solve water related problems such as environmental preservation, natural disasters, and water management.
+Hydrology subdivides into surface water hydrology, groundwater hydrology (hydrogeology), and marine hydrology.
+Domains of hydrology include hydrometeorology, surface hydrology, hydrogeology, drainage-basin management, and water quality.
+Oceanography and meteorology are not included because water is only one of many important aspects within those fields.
+Hydrological research can inform environmental engineering, policy, and planning.
+Branches Chemical hydrology is the study of the chemical characteristics of water.
+Ecohydrology is the study of interactions between organisms and the hydrologic cycle.
+Hydrogeology is the study of the presence and movement of groundwater.
+Hydrogeochemistry is the study of how terrestrial water dissolves minerals weathering and this effect on water chemistry.
+Hydroinformatics is the adaptation of information technology to hydrology and water resources applications.
+Hydrometeorology is the study of the transfer of water and energy between land and water body surfaces and the lower atmosphere.
+Isotope hydrology is the study of the isotopic signatures of water.
+Surface hydrology is the study of hydrologic processes that operate at or near Earth's surface.
+Drainage basin management covers water storage, in the form of reservoirs, and floods protection.
+Water quality includes the chemistry of water in rivers and lakes, both of pollutants and natural solutes.
+Applications Calculation of rainfall.
+Calculation of Evapotranspiration Calculating surface runoff and precipitation.
+Determining the water balance of a region.
+Determining the agricultural water balance.
+Designing riparian-zone restoration projects.
+Mitigating and predicting flood, landslide and Drought risk.
+Real-time flood forecasting, flood warning, Flood Frequency Analysis Designing irrigation schemes and managing agricultural productivity.
+Part of the hazard module in catastrophe modeling.
+Providing drinking water.
+Designing dams for water supply or hydroelectric power generation.
+Designing sewers and urban drainage systems.
+Analyzing the impacts of antecedent moisture on sanitary sewer systems.
+Predicting geomorphologic changes, such as erosion or sedimentation.
+Assessing the impacts of natural and anthropogenic environmental change on water resources.
+Assessing contaminant transport risk and establishing environmental policy guidelines.
+Estimating the water resource potential of river basins.
+Water resources management.
+Water resources engineering - application of hydrological and hydraulic principles to the planning, development, and management of water resources for beneficial human use.
+It involves assessing water availability, quality, and demand; designing and operating water infrastructure; and implementing strategies for sustainable water management.
+Hydrology has been subject to investigation and engineering for millennia.
+Ancient Egyptians were one of the first to employ hydrology in their engineering and agriculture, inventing a form of water management known as basin irrigation.
+Mesopotamian towns were protected from flooding with high earthen walls.
+Aqueducts were built by the Greeks and Romans, while history shows that the Chinese built irrigation and flood control works.
+The ancient Sinhalese used hydrology to build complex irrigation works in Sri Lanka, also known for the invention of the valve pit (bisokotuwas) which allowed construction of large reservoirs, anicuts and canals which still function.
+Marcus Vitruvius, in the first century BC, described a philosophical theory of the hydrologic cycle, in which precipitation falling in the mountains infiltrated the Earth's surface and led to streams and springs in the lowlands.
+With the adoption of a more scientific approach, Leonardo da Vinci and Bernard Palissy independently reached an accurate representation of the hydrologic cycle.
+It was not until the 17th century that hydrologic variables began to be quantified.
+Pioneers of the modern science of hydrology include Pierre Perrault, Edme Mariotte and Edmund Halley.
+Mariotte combined velocity and river cross-section measurements to obtain a discharge value, again in the Seine.
+Halley showed that the evaporation from the Mediterranean Sea was sufficient to account for the outflow of rivers flowing into the sea.
+Advances in the 18th century included the Bernoulli piezometer and Bernoulli's equation, by Daniel Bernoulli, and the Pitot tube, by Henri Pitot.
+The 19th century saw development in groundwater hydrology, including Darcy's law, the Dupuit-Thiem well formula, and Hagen-Poiseuille's capillary flow equation.
+Rational analyses began to replace empiricism in the 20th century, while governmental agencies began their own hydrological research programs.
+Of particular importance were Leroy Sherman's unit hydrograph, the infiltration theory of Robert E. Horton, and C. V. Theis' aquifer test/equation describing well hydraulics.
+Since the 1950s, hydrology has been approached with a more theoretical basis than in the past, facilitated by advances in the physical understanding of hydrological processes and by the advent of computers and especially geographic information systems (GIS). (See also GIS and hydrology)
+The central theme of hydrology is that water circulates throughout the Earth through different pathways and at different rates.
+The most vivid image of this is in the evaporation of water from the ocean, which forms clouds.
+These clouds drift over the land and produce rain.
+The rainwater flows into lakes, rivers, or aquifers.
+The water in lakes, rivers, and aquifers then either evaporates back to the atmosphere or eventually flows back to the ocean, completing a cycle.
+Water changes its state of being several times throughout this cycle.
+The areas of research within hydrology concern the movement of water between its various states, or within a given state, or simply quantifying the amounts in these states in a given region.
+Parts of hydrology concern developing methods for directly measuring these flows or amounts of water, while others concern modeling these processes either for scientific knowledge or for making a prediction in practical applications.
+Ground water is water beneath Earth's surface, often pumped for drinking water.
+Groundwater hydrology (hydrogeology) considers quantifying groundwater flow and solute transport.
+Problems in describing the saturated zone include the characterization of aquifers in terms of flow direction, groundwater pressure and, by inference, groundwater depth (see: aquifer test).
+Measurements here can be made using a piezometer.
+Aquifers are also described in terms of hydraulic conductivity, storativity and transmissivity.
+There are a number of geophysical methods for characterizing aquifers.
+There are also problems in characterizing the vadose zone (unsaturated zone).
+Infiltration is the process by which water enters the soil.
+Some of the water is absorbed, and the rest percolates down to the water table.
+The infiltration capacity, the maximum rate at which the soil can absorb water, depends on several factors.
+The layer that is already saturated provides a resistance that is proportional to its thickness, while that plus the depth of water above the soil provides the driving force (hydraulic head).
+Dry soil can allow rapid infiltration by capillary action; this force diminishes as the soil becomes wet.
+Compaction reduces the porosity and the pore sizes.
+Surface cover increases capacity by retarding runoff, reducing compaction and other processes.
+Higher temperatures reduce viscosity, increasing infiltration.
+Soil moisture can be measured in various ways; by capacitance probe, time domain reflectometer or tensiometer.
+Other methods include solute sampling and geophysical methods.
+Hydrology considers quantifying surface water flow and solute transport, although the treatment of flows in large rivers is sometimes considered as a distinct topic of hydraulics or hydrodynamics.
+Surface water flow can include flow both in recognizable river channels and otherwise.
+Methods for measuring flow once the water has reached a river include the stream gauge (see: discharge), and tracer techniques.
+Other topics include chemical transport as part of surface water, sediment transport and erosion.
+One of the important areas of hydrology is the interchange between rivers and aquifers.
+Groundwater/surface water interactions in streams and aquifers can be complex and the direction of net water flux (into surface water or into the aquifer) may vary spatially along a stream channel and over time at any particular location, depending on the relationship between stream stage and groundwater levels.
+Precipitation and evaporation
+In some considerations, hydrology is thought of as starting at the land-atmosphere boundary and so it is important to have adequate knowledge of both precipitation and evaporation.
+Precipitation can be measured in various ways: disdrometer for precipitation characteristics at a fine time scale; radar for cloud properties, rain rate estimation, hail and snow detection; rain gauge for routine accurate measurements of rain and snowfall; satellite for rainy area identification, rain rate estimation, land-cover/land-use, and soil moisture, snow cover or snow water equivalent for example.
+Evaporation is an important part of the water cycle.
+It is partly affected by humidity, which can be measured by a sling psychrometer.
+It is also affected by the presence of snow, hail, and ice and can relate to dew, mist and fog.
+Hydrology considers evaporation of various forms: from water surfaces; as transpiration from plant surfaces in natural and agronomic ecosystems.
+Direct measurement of evaporation can be obtained using Simon's evaporation pan.
+Detailed studies of evaporation involve boundary layer considerations as well as momentum, heat flux, and energy budgets.
+Remote sensing of hydrologic processes can provide information on locations where in situ sensors may be unavailable or sparse.
+It also enables observations over large spatial extents.
+Many of the variables constituting the terrestrial water balance, for example surface water storage, soil moisture, precipitation, evapotranspiration, and snow and ice, are measurable using remote sensing at various spatial-temporal resolutions and accuracies.
+Sources of remote sensing include land-based sensors, airborne sensors and satellite sensors which can capture microwave, thermal and near-infrared data or use lidar, for example.
+In hydrology, studies of water quality concern organic and inorganic compounds, and both dissolved and sediment material.
+In addition, water quality is affected by the interaction of dissolved oxygen with organic material and various chemical transformations that may take place.
+Measurements of water quality may involve either in-situ methods, in which analyses take place on-site, often automatically, and laboratory-based analyses and may include microbiological analysis.
+Integrating measurement and modelling Budget analyses Parameter estimation Scaling in time and space Data assimilation Quality control of data - see for example Double mass analysis
+Prediction Observations of hydrologic processes are used to make predictions of the future behavior of hydrologic systems (water flow, water quality).
+One of the major current concerns in hydrologic research is "Prediction in Ungauged Basins" (PUB), i.e. in basins where no or only very few data exist.
+Statistical hydrology The aims of Statistical hydrology is to provide appropriate statistical methods for analyzing and modeling various parts of the hydrological cycle.
+When making assessments of how often relatively rare events will occur, analyses are made in terms of the return period of such events.
+Other quantities of interest include the average flow in a river, in a year or by season.
+These estimates are important for engineers and economists so that proper risk analysis can be performed to influence investment decisions in future infrastructure and to determine the yield reliability characteristics of water supply systems.
+Statistical information is utilized to formulate operating rules for large dams forming part of systems which include agricultural, industrial and residential demands.
+Hydrological models are simplified, conceptual representations of a part of the hydrologic cycle.
+They are primarily used for hydrological prediction and for understanding hydrological processes, within the general field of scientific modeling.
+Two major types of hydrological models can be distinguished:
+Models based on data.
+These models are black box systems, using mathematical and statistical concepts to link a certain input (for instance rainfall) to the model output (for instance runoff).
+Commonly used techniques are regression, transfer functions, and system identification.
+The simplest of these models may be linear models, but it is common to deploy non-linear components to represent some general aspects of a catchment's response without going deeply into the real physical processes involved.
+An example of such an aspect is the well-known behavior that a catchment will respond much more quickly and strongly when it is already wet than when it is dry.
+Models based on process descriptions.
+These models try to represent the physical processes observed in the real world.
+Typically, such models contain representations of surface runoff, subsurface flow, evapotranspiration, and channel flow, but they can be far more complicated.
+Within this category, models can be divided into conceptual and deterministic.
+Conceptual models link simplified representations of the hydrological processes in an area, whereas deterministic models seek to resolve as much of the physics of a system as possible.
+These models can be subdivided into single-event models and continuous simulation models.
+Recent research in hydrological modeling tries to have a more global approach to the understanding of the behavior of hydrologic systems to make better predictions and to face the major challenges in water resources management.
+Water movement is a significant means by which other materials, such as soil, gravel, boulders or pollutants, are transported from place to place.
+Initial input to receiving waters may arise from a point source discharge or a line source or area source, such as surface runoff.
+Since the 1960s rather complex mathematical models have been developed, facilitated by the availability of high-speed computers.
+The most common pollutant classes analyzed are nutrients, pesticides, total dissolved solids and sediment.
+Intergovernmental organizations International Hydrological Programme (IHP)
+International research bodies International Water Management Institute (IWMI) UN-IHE Delft Institute for Water Education
+National research bodies Centre for Ecology and Hydrology - UK Centre for Water Science, Cranfield University, UK eawag - aquatic research, ETH Zürich, Switzerland Institute of Hydrology, Albert-Ludwigs-University of Freiburg, Germany United States Geological Survey - Water Resources of the United States NOAA's National Weather Service - Office of Hydrologic Development, US US Army Corps of Engineers Hydrologic Engineering Center, US Hydrologic Research Center, US NOAA Economics and Social Sciences, United States University of Oklahoma Center for Natural Hazards and Disasters Research, US National Hydrology Research Centre, Canada National Institute of Hydrology, India
+National and international societies American Institute of Hydrology (AIH) Geological Society of America (GSA) - Hydrogeology Division American Geophysical Union (AGU) - Hydrology Section National Ground Water Association (NGWA) American Water Resources Association Consortium of Universities for the Advancement of Hydrologic Science, Inc. (CUAHSI) International Association of Hydrological Sciences (IAHS) Statistics in Hydrology Working Group (subgroup of IAHS) German Hydrological Society (DHG: Deutsche Hydrologische Gesellschaft) Italian Hydrological Society (SII-IHS) - Società Idrologica Italiana Nordic Association for Hydrology British Hydrological Society Russian Geographical Society (Moscow Center) - Hydrology Commission International Association for Environmental Hydrology International Association of Hydrogeologists Society of Hydrologists and Meteorologists - Nepal
+Basin- and catchment-wide overviews Connected Waters Initiative, University of New South Wales - Investigating and raising awareness of groundwater and water resource issues in Australia Murray Darling Basin Initiative, Department of Environment and Heritage, Australia

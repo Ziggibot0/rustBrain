@@ -1,0 +1,19 @@
+Cell culture: Utilizes rapidly growing cells on media which allows for a large amount of a specific cell type and an efficient way to study cells.
+Cell culture is one of the major tools used in cellular and molecular biology, providing excellent model systems for studying the normal physiology and biochemistry of cells (e.g., metabolic studies, aging), the effects of drugs and toxic compounds on the cells, and mutagenesis and carcinogenesis.
+It is also used in drug screening and development, and large scale manufacturing of biological compounds (e.g., vaccines, therapeutic proteins).
+Fluorescence microscopy: Fluorescent markers such as GFP, are used to label a specific component of the cell.
+Afterwards, a certain light wavelength is used to excite the fluorescent marker which can then be visualized.
+Phase-contrast microscopy: Uses the optical aspect of light to represent the solid, liquid, and gas-phase changes as brightness differences.
+Confocal microscopy: Combines fluorescence microscopy with imaging by focusing light and snap shooting instances to form a 3-D image.
+Transmission electron microscopy: Involves metal staining and the passing of electrons through the cells, which will be deflected upon interaction with metal.
+This ultimately forms an image of the components being studied.
+Cytometry: The cells are placed in the machine which uses a beam to scatter the cells based on different aspects and can therefore separate them based on size and content.
+Cells may also be tagged with GFP-fluorescence and can be separated that way as well.
+Cell fractionation: This process requires breaking up the cell using high temperature or sonification followed by centrifugation to separate the parts of the cell allowing for them to be studied separately.
+The scientific branch that studies and diagnoses diseases on the cellular level is called cytopathology.
+Cytopathology is generally used on samples of free cells or tissue fragments, in contrast to the pathology branch of histopathology, which studies whole tissues.
+Cytopathology is commonly used to investigate diseases involving a wide range of body sites, often to aid in the diagnosis of cancer but also in the diagnosis of some infectious diseases and other inflammatory conditions.
+For example, a common application of cytopathology is the Pap smear, a screening test used to detect cervical cancer, and precancerous cervical lesions that may lead to cervical cancer.
+Robert Hooke Anton van Leeuwenhoek
+19th century Jean Baptiste Carnoy Robert Brown Henri Dutrochet Jan Evangelista Purkyně Matthias Jakob Schleiden Theodor Schwann Rudolf Virchow
+Peter Agre Günter Blobel Geoffrey M. Cooper Christian de Duve H. Robert Horvitz Marc Kirschner Ira Mellman Marta Miączyńska Kenneth R. Miller Peter D. Mitchell Paul Nurse Yoshinori Ohsumi George Emil Palade Keith R. Porter Ray Rappaport Michael Swann Roger Tsien Edmund Beecher Wilson

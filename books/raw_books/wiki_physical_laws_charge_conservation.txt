@@ -1,0 +1,1286 @@
+Title: Charge conservation
+Domain: physical_laws
+Source: Wikipedia
+
+In physics, charge conservation is the principle, of experimental nature, that the total electric charge in an isolated system never changes.  The net quantity of electric charge, the amount of positive charge minus the amount of negative charge in the universe, is always conserved.   Charge conservation, considered as a physical conservation law, implies that the change in the amount of electric charge in any volume of space is exactly equal to the amount of charge flowing into the volume minus the amount of charge flowing out of the volume.  In essence, charge conservation is an accounting relationship between the amount of charge in a region and the flow of charge into and out of that region, given by a continuity equation between charge density 
+  
+    
+      
+        ρ
+        (
+        
+          x
+        
+        )
+      
+    
+    {\displaystyle \rho (\mathbf {x} )}
+  
+ and current density 
+  
+    
+      
+        
+          J
+        
+        (
+        
+          x
+        
+        )
+      
+    
+    {\displaystyle \mathbf {J} (\mathbf {x} )}
+  
+.
+This does not mean that individual positive and negative charges cannot be created or destroyed.  Electric charge is carried by subatomic particles such as electrons and protons. Charged particles can be created and destroyed in elementary particle reactions.  In particle physics, charge conservation means that in reactions that create charged particles, equal numbers of positive and negative particles are always created, keeping the net amount of charge unchanged. Similarly, when particles are destroyed, equal numbers of positive and negative charges are destroyed. This property is supported without exception by all empirical observations so far.
+Although conservation of charge requires that the total quantity of charge in the universe is constant, it leaves open the question of what that quantity is.  Most evidence indicates that the net charge in the universe is zero; that is, there are equal quantities of positive and negative charge.
+
+
+History
+Charge conservation was first proposed by British scientist William Watson in 1746 and American statesman and scientist Benjamin Franklin in 1747, although the first convincing proof was given by Michael Faraday in 1843.
+
+it is now discovered and demonstrated, both here and in Europe, that the Electrical Fire is a real Element, or Species of Matter, not created by the Friction, but collected only.
+
+
+Formal statement of the law
+
+Mathematically, we can state the law of charge conservation as a continuity equation:
+
+  
+    
+      
+        
+          
+            
+              
+                d
+              
+              Q
+            
+            
+              
+                d
+              
+              t
+            
+          
+        
+        =
+        
+          
+            
+              
+                Q
+                ˙
+              
+            
+          
+          
+            
+              I
+              N
+            
+          
+        
+        (
+        t
+        )
+        −
+        
+          
+            
+              
+                Q
+                ˙
+              
+            
+          
+          
+            
+              O
+              U
+              T
+            
+          
+        
+        (
+        t
+        )
+        .
+      
+    
+    {\displaystyle {\frac {\mathrm {d} Q}{\mathrm {d} t}}={\dot {Q}}_{\rm {IN}}(t)-{\dot {Q}}_{\rm {OUT}}(t).}
+  
+
+where 
+  
+    
+      
+        
+          d
+        
+        Q
+        
+          /
+        
+        
+          d
+        
+        t
+      
+    
+    {\displaystyle \mathrm {d} Q/\mathrm {d} t}
+  
+ is the electric charge accumulation rate in a specific volume at time t, 
+  
+    
+      
+        
+          
+            
+              
+                Q
+                ˙
+              
+            
+          
+          
+            
+              I
+              N
+            
+          
+        
+      
+    
+    {\displaystyle {\dot {Q}}_{\rm {IN}}}
+  
+ is the amount of charge flowing into the volume and 
+  
+    
+      
+        
+          
+            
+              
+                Q
+                ˙
+              
+            
+          
+          
+            
+              O
+              U
+              T
+            
+          
+        
+      
+    
+    {\displaystyle {\dot {Q}}_{\rm {OUT}}}
+  
+ is the amount of charge flowing out of the volume; both amounts are regarded as generic functions of time. 
+The integrated continuity equation between two time values reads:
+
+  
+    
+      
+        Q
+        (
+        
+          t
+          
+            2
+          
+        
+        )
+        =
+        Q
+        (
+        
+          t
+          
+            1
+          
+        
+        )
+        +
+        
+          ∫
+          
+            
+              t
+              
+                1
+              
+            
+          
+          
+            
+              t
+              
+                2
+              
+            
+          
+        
+        
+          (
+          
+            
+              
+                
+                  
+                    Q
+                    ˙
+                  
+                
+              
+              
+                
+                  I
+                  N
+                
+              
+            
+            (
+            t
+            )
+            −
+            
+              
+                
+                  
+                    Q
+                    ˙
+                  
+                
+              
+              
+                
+                  O
+                  U
+                  T
+                
+              
+            
+            (
+            t
+            )
+          
+          )
+        
+        
+        
+          d
+        
+        t
+        .
+      
+    
+    {\displaystyle Q(t_{2})=Q(t_{1})+\int _{t_{1}}^{t_{2}}\left({\dot {Q}}_{\rm {IN}}(t)-{\dot {Q}}_{\rm {OUT}}(t)\right)\,\mathrm {d} t.}
+  
+
+The general solution is obtained by fixing the initial condition time 
+  
+    
+      
+        
+          t
+          
+            0
+          
+        
+      
+    
+    {\displaystyle t_{0}}
+  
+, leading to the integral equation:
+
+  
+    
+      
+        Q
+        (
+        t
+        )
+        =
+        Q
+        (
+        
+          t
+          
+            0
+          
+        
+        )
+        +
+        
+          ∫
+          
+            
+              t
+              
+                0
+              
+            
+          
+          
+            t
+          
+        
+        
+          (
+          
+            
+              
+                
+                  
+                    Q
+                    ˙
+                  
+                
+              
+              
+                
+                  I
+                  N
+                
+              
+            
+            (
+            τ
+            )
+            −
+            
+              
+                
+                  
+                    Q
+                    ˙
+                  
+                
+              
+              
+                
+                  O
+                  U
+                  T
+                
+              
+            
+            (
+            τ
+            )
+          
+          )
+        
+        
+        
+          d
+        
+        τ
+        .
+      
+    
+    {\displaystyle Q(t)=Q(t_{0})+\int _{t_{0}}^{t}\left({\dot {Q}}_{\rm {IN}}(\tau )-{\dot {Q}}_{\rm {OUT}}(\tau )\right)\,\mathrm {d} \tau .}
+  
+
+The condition 
+  
+    
+      
+        Q
+        (
+        t
+        )
+        =
+        Q
+        (
+        
+          t
+          
+            0
+          
+        
+        )
+        
+        ∀
+        t
+        >
+        
+          t
+          
+            0
+          
+        
+        ,
+      
+    
+    {\displaystyle Q(t)=Q(t_{0})\;\forall t>t_{0},}
+  
+ corresponds to the absence of charge quantity change in the control volume: the system has reached a steady state. From the above condition, the following must hold true:
+
+  
+    
+      
+        
+          ∫
+          
+            
+              t
+              
+                0
+              
+            
+          
+          
+            t
+          
+        
+        
+          (
+          
+            
+              
+                
+                  
+                    Q
+                    ˙
+                  
+                
+              
+              
+                
+                  I
+                  N
+                
+              
+            
+            (
+            τ
+            )
+            −
+            
+              
+                
+                  
+                    Q
+                    ˙
+                  
+                
+              
+              
+                
+                  O
+                  U
+                  T
+                
+              
+            
+            (
+            τ
+            )
+          
+          )
+        
+        
+        
+          d
+        
+        τ
+        =
+        0
+        
+        
+        ∀
+        t
+        >
+        
+          t
+          
+            0
+          
+        
+        
+        
+        ⟹
+        
+        
+        
+          
+            
+              
+                Q
+                ˙
+              
+            
+          
+          
+            
+              I
+              N
+            
+          
+        
+        (
+        t
+        )
+        =
+        
+          
+            
+              
+                Q
+                ˙
+              
+            
+          
+          
+            
+              O
+              U
+              T
+            
+          
+        
+        (
+        t
+        )
+        
+        
+        ∀
+        t
+        >
+        
+          t
+          
+            0
+          
+        
+      
+    
+    {\displaystyle \int _{t_{0}}^{t}\left({\dot {Q}}_{\rm {IN}}(\tau )-{\dot {Q}}_{\rm {OUT}}(\tau )\right)\,\mathrm {d} \tau =0\;\;\forall t>t_{0}\;\implies \;{\dot {Q}}_{\rm {IN}}(t)={\dot {Q}}_{\rm {OUT}}(t)\;\;\forall t>t_{0}}
+  
+
+therefore, 
+  
+    
+      
+        
+          
+            
+              
+                Q
+                ˙
+              
+            
+          
+          
+            
+              I
+              N
+            
+          
+        
+      
+    
+    {\displaystyle {\dot {Q}}_{\rm {IN}}}
+  
+ and 
+  
+    
+      
+        
+          
+            
+              
+                Q
+                ˙
+              
+            
+          
+          
+            
+              O
+              U
+              T
+            
+          
+        
+      
+    
+    {\displaystyle {\dot {Q}}_{\rm {OUT}}}
+  
+ are equal (not necessarily constant) over time, then the overall charge inside the control volume does not change. This deduction could be derived directly from the continuity equation, since at steady state 
+  
+    
+      
+        ∂
+        Q
+        
+          /
+        
+        ∂
+        t
+        =
+        0
+      
+    
+    {\displaystyle \partial Q/\partial t=0}
+  
+ holds, and implies 
+  
+    
+      
+        
+          
+            
+              
+                Q
+                ˙
+              
+            
+          
+          
+            
+              I
+              N
+            
+          
+        
+        (
+        t
+        )
+        =
+        
+          
+            
+              
+                Q
+                ˙
+              
+            
+          
+          
+            
+              O
+              U
+              T
+            
+          
+        
+        (
+        t
+        )
+      
+    
+    {\displaystyle {\dot {Q}}_{\rm {IN}}(t)={\dot {Q}}_{\rm {OUT}}(t)}
+  
+.
+In electromagnetic field theory, vector calculus can be used to express the law in terms of charge density ρ (in coulombs per cubic meter) and electric current density J (in amperes per square meter). This is called the charge density continuity equation
+
+  
+    
+      
+        
+          
+            
+              ∂
+              ρ
+            
+            
+              ∂
+              t
+            
+          
+        
+        +
+        ∇
+        ⋅
+        
+          J
+        
+        =
+        0.
+      
+    
+    {\displaystyle {\frac {\partial \rho }{\partial t}}+\nabla \cdot \mathbf {J} =0.}
+  
+
+The term on the left is the rate of change of the charge density ρ at a point. The term on the right is the divergence of the current density J at the same point. The equation equates these two factors, which says that the only way for the charge density at a point to change is for a current of charge to flow into or out of the point. This statement is equivalent to a conservation of four-current.
+
+
+Mathematical derivation
+The net current into a volume is
+
+  
+    
+      
+        I
+        =
+        −
+        
+          ∬
+          
+            S
+          
+        
+        
+          J
+        
+        ⋅
+        d
+        
+          S
+        
+      
+    
+    {\displaystyle I=-\iint _{S}\mathbf {J} \cdot d\mathbf {S} }
+  
+
+where S = ∂V is the boundary of V oriented by outward-pointing normals, and dS is shorthand for NdS, the outward pointing normal of the boundary ∂V. Here J is the current density (charge per unit area per unit time) at the surface of the volume. The vector points in the direction of the current.
+From the Divergence theorem this can be written
+
+  
+    
+      
+        I
+        =
+        −
+        
+          ∭
+          
+            V
+          
+        
+        
+          (
+          
+            ∇
+            ⋅
+            
+              J
+            
+          
+          )
+        
+        d
+        V
+      
+    
+    {\displaystyle I=-\iiint _{V}\left(\nabla \cdot \mathbf {J} \right)dV}
+  
+
+Charge conservation requires that the net current into a volume must necessarily equal the net change in charge within the volume.
+
+The total charge q in volume V is the integral (sum) of the charge density in V
+
+  
+    
+      
+        q
+        =
+        
+          ∭
+          
+            V
+          
+        
+        ρ
+        d
+        V
+      
+    
+    {\displaystyle q=\iiint \limits _{V}\rho dV}
+  
+
+So, by the Leibniz integral rule
+
+Equating (1) and (2) gives
+
+  
+    
+      
+        0
+        =
+        
+          ∭
+          
+            V
+          
+        
+        
+          (
+          
+            
+              
+                
+                  ∂
+                  ρ
+                
+                
+                  ∂
+                  t
+                
+              
+            
+            +
+            ∇
+            ⋅
+            
+              J
+            
+          
+          )
+        
+        d
+        V
+        .
+      
+    
+    {\displaystyle 0=\iiint _{V}\left({\frac {\partial \rho }{\partial t}}+\nabla \cdot \mathbf {J} \right)dV.}
+  
+
+Since this is true for every volume, we have in general
+
+  
+    
+      
+        
+          
+            
+              ∂
+              ρ
+            
+            
+              ∂
+              t
+            
+          
+        
+        +
+        ∇
+        ⋅
+        
+          J
+        
+        =
+        0.
+      
+    
+    {\displaystyle {\frac {\partial \rho }{\partial t}}+\nabla \cdot \mathbf {J} =0.}
+  
+
+
+Derivation from Maxwell's Laws
+The invariance of charge can be derived as a corollary of Maxwell's equations. The left-hand side of the modified Ampere's law has zero divergence by the div–curl identity. Expanding the divergence of the right-hand side, interchanging derivatives, and applying Gauss's law gives:
+  
+    
+      
+        0
+        =
+        ∇
+        ⋅
+        (
+        ∇
+        ×
+        
+          B
+        
+        )
+        =
+        ∇
+        ⋅
+        
+          (
+          
+            
+              μ
+              
+                0
+              
+            
+            
+              (
+              
+                
+                  J
+                
+                +
+                
+                  ε
+                  
+                    0
+                  
+                
+                
+                  
+                    
+                      ∂
+                      
+                        E
+                      
+                    
+                    
+                      ∂
+                      t
+                    
+                  
+                
+              
+              )
+            
+          
+          )
+        
+        =
+        
+          μ
+          
+            0
+          
+        
+        
+          (
+          
+            ∇
+            ⋅
+            
+              J
+            
+            +
+            
+              ε
+              
+                0
+              
+            
+            
+              
+                ∂
+                
+                  ∂
+                  t
+                
+              
+            
+            ∇
+            ⋅
+            
+              E
+            
+          
+          )
+        
+        =
+        
+          μ
+          
+            0
+          
+        
+        
+          (
+          
+            ∇
+            ⋅
+            
+              J
+            
+            +
+            
+              
+                
+                  ∂
+                  ρ
+                
+                
+                  ∂
+                  t
+                
+              
+            
+          
+          )
+        
+      
+    
+    {\displaystyle 0=\nabla \cdot (\nabla \times \mathbf {B} )=\nabla \cdot \left(\mu _{0}\left(\mathbf {J} +\varepsilon _{0}{\frac {\partial \mathbf {E} }{\partial t}}\right)\right)=\mu _{0}\left(\nabla \cdot \mathbf {J} +\varepsilon _{0}{\frac {\partial }{\partial t}}\nabla \cdot \mathbf {E} \right)=\mu _{0}\left(\nabla \cdot \mathbf {J} +{\frac {\partial \rho }{\partial t}}\right)}
+  
+i.e.,
+  
+    
+      
+        
+          
+            
+              ∂
+              ρ
+            
+            
+              ∂
+              t
+            
+          
+        
+        +
+        ∇
+        ⋅
+        
+          J
+        
+        =
+        0.
+      
+    
+    {\displaystyle {\frac {\partial \rho }{\partial t}}+\nabla \cdot \mathbf {J} =0.}
+  
+By the Gauss divergence theorem, this means the rate of change of charge in a fixed volume equals the net current flowing through the boundary:
+
+  
+    
+      
+        
+          
+            d
+            
+              d
+              t
+            
+          
+        
+        
+          Q
+          
+            Ω
+          
+        
+        =
+        
+          
+            d
+            
+              d
+              t
+            
+          
+        
+        
+          ∭
+          
+            Ω
+          
+        
+        ρ
+        
+          d
+        
+        V
+        =
+        −
+      
+    
+    {\displaystyle {\frac {d}{dt}}Q_{\Omega }={\frac {d}{dt}}\iiint _{\Omega }\rho \mathrm {d} V=-}
+  
+ 
+  
+    
+      
+        
+          
+            ∂
+            Ω
+          
+        
+      
+    
+    {\displaystyle {\scriptstyle \partial \Omega }}
+  
+ 
+  
+    
+      
+        
+          J
+        
+        ⋅
+        
+          
+            d
+          
+        
+        
+          S
+        
+        =
+        −
+        
+          I
+          
+            ∂
+            Ω
+          
+        
+        .
+      
+    
+    {\displaystyle \mathbf {J} \cdot {\rm {d}}\mathbf {S} =-I_{\partial \Omega }.}
+  
+
+In particular, in an isolated system the total charge is conserved.
+
+
+Connection to gauge invariance
+Charge conservation can also be understood as a consequence of symmetry through Noether's theorem, a central result in theoretical physics that asserts that each conservation law is associated with a symmetry of the underlying physics.  The symmetry that is associated with charge conservation is the global gauge invariance of the electromagnetic field.  This is related to the fact that the electric and magnetic fields are not changed by different choices of the value representing the zero point of electrostatic potential 
+  
+    
+      
+        ϕ
+      
+    
+    {\displaystyle \phi }
+  
+.  However the full symmetry is more complicated, and also involves the vector potential 
+  
+    
+      
+        
+          A
+        
+      
+    
+    {\displaystyle \mathbf {A} }
+  
+.   The full statement of gauge invariance is that the physics of an electromagnetic field are unchanged when the scalar and vector potential are shifted by the gradient of an arbitrary scalar field 
+  
+    
+      
+        χ
+      
+    
+    {\displaystyle \chi }
+  
+:
+
+  
+    
+      
+        
+          ϕ
+          ′
+        
+        =
+        ϕ
+        −
+        
+          
+            
+              ∂
+              χ
+            
+            
+              ∂
+              t
+            
+          
+        
+        
+        
+        
+          
+            A
+          
+          ′
+        
+        =
+        
+          A
+        
+        +
+        ∇
+        χ
+        .
+      
+    
+    {\displaystyle \phi '=\phi -{\frac {\partial \chi }{\partial t}}\qquad \qquad \mathbf {A} '=\mathbf {A} +\nabla \chi .}
+  
+
+In quantum mechanics the scalar field is equivalent to a phase shift in the wavefunction of the charged particle:
+
+  
+    
+      
+        
+          ψ
+          ′
+        
+        =
+        
+          e
+          
+            i
+            q
+            χ
+          
+        
+        ψ
+      
+    
+    {\displaystyle \psi '=e^{iq\chi }\psi }
+  
+
+so gauge invariance is equivalent to the well known fact that changes in the overall phase of a wavefunction are unobservable, and only changes in the magnitude of the wavefunction result in changes to the probability function 
+  
+    
+      
+        
+          |
+        
+        ψ
+        
+          
+            |
+          
+          
+            2
+          
+        
+      
+    
+    {\displaystyle |\psi |^{2}}
+  
+.
+Gauge invariance is a very important, well established property of the electromagnetic field and has many testable consequences. The theoretical justification for charge conservation is greatly strengthened by being linked to this symmetry.  For example, gauge invariance also requires that the photon be massless, so the good experimental evidence that the photon has zero mass is also strong evidence that charge is conserved. Gauge invariance also implies quantization of hypothetical magnetic charges.
+Even if gauge symmetry is exact, however, there might be apparent electric charge non-conservation if charge could leak from our normal 3-dimensional space into hidden extra dimensions.
+
+
+Experimental evidence
+Simple arguments rule out some types of charge nonconservation.  For example, the magnitude of the elementary charge on positive and negative particles must be extremely close to equal, differing by no more than a factor of 10−21 for the case of protons and electrons.  Ordinary matter contains equal numbers of positive and negative particles, protons and electrons, in enormous quantities.  If the elementary charge on the electron and proton were even slightly different, all matter would have a large electric charge and would be mutually repulsive.
+The best experimental tests of electric charge conservation are searches for particle decays that would be allowed if electric charge is not always conserved.  No such decays have ever been seen.
+The best experimental test comes from searches for the energetic photon from an electron decaying into a neutrino and a single photon:
+
+but there are theoretical arguments that such single-photon decays will never occur even if charge is not conserved. 
+Charge disappearance tests are sensitive to decays without energetic photons, other unusual charge violating processes such as an electron spontaneously changing into a positron, 
+and to electric charge moving into other dimensions.
+The best experimental bounds on charge disappearance are:
+
+
+See also
+Capacitance
+Charge invariance
+Conservation Laws and Symmetry
+Introduction to gauge theory – includes further discussion of gauge invariance and charge conservation
+Kirchhoff's circuit laws – application of charge conservation to electric circuits
+Maxwell's equations
+Relative charge density
+Franklin's electrostatic machine
+
+
+Notes
+
+
+Further reading
+Lemay, J.A. Leo (2008). "Chapter 2: Electricity". The Life of Benjamin Franklin, Volume 3: Soldier, Scientist, and Politician. University of Pennsylvania Press. ISBN 978-0-8122-4121-1.

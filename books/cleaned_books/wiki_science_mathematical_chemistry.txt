@@ -1,0 +1,12 @@
+Mathematical chemistry is the area of research engaged in novel applications of mathematics to chemistry; it concerns itself principally with the mathematical modeling of chemical phenomena.
+Mathematical chemistry has also sometimes been called computer chemistry, but should not be confused with computational chemistry.
+Major areas of research in mathematical chemistry include chemical graph theory, which deals with topology such as the mathematical study of isomerism and the development of topological descriptors or indices which find application in quantitative structure-property relationships; and chemical aspects of group theory, which finds applications in stereochemistry and quantum chemistry.
+Another important area is molecular knot theory and circuit topology that describe the topology of folded linear molecules such as proteins and nucleic acids.
+The history of the approach may be traced back to the 19th century.
+Georg Helm published a treatise titled "The Principles of Mathematical Chemistry: The Energetics of Chemical Phenomena" in 1894.
+Some of the more contemporary periodical publications specializing in the field are MATCH Communications in Mathematical and in Computer Chemistry, first published in 1975, and the Journal of Mathematical Chemistry, first published in 1987.
+In 1986 a series of annual conferences MATH/CHEM/COMP taking place in Dubrovnik was initiated by the late Ante Graovac.
+The basic models for mathematical chemistry are molecular graph and topological index.
+In 2005 the International Academy of Mathematical Chemistry (IAMC) was founded in Dubrovnik (Croatia) by Milan Randić.
+The Academy has 82 members (2009) from all over the world, including six scientists awarded with a Nobel Prize.
+Mathematical chemistry software

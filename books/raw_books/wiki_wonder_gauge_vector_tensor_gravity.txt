@@ -1,0 +1,1244 @@
+Title: Gauge vector–tensor gravity
+Domain: wonder
+Source: Wikipedia
+
+Gauge vector–tensor gravity (GVT) is a relativistic generalization of Mordehai Milgrom's modified Newtonian dynamics (MOND) paradigm where gauge fields cause the MOND behavior. The former covariant realizations of MOND such as the Bekenstein's tensor–vector–scalar gravity and the Moffat's scalar–tensor–vector gravity attribute MONDian behavior to some scalar fields.  GVT is the first example wherein the MONDian behavior is mapped to the gauge vector fields.
+The main features of GVT can be summarized as follows:
+
+As it is derived from the action principle, GVT respects conservation laws;
+In the weak-field approximation of the spherically symmetric, static solution, GVT reproduces the MOND acceleration formula;
+It can accommodate gravitational lensing.
+It is in total agreement with the Einstein–Hilbert action in the strong and Newtonian gravities.
+Its dynamical degrees of freedom are:
+
+Two gauge fields:  
+  
+    
+      
+        
+          B
+          
+            μ
+          
+        
+        ,
+        
+          
+            
+              
+                B
+                ~
+              
+            
+          
+          
+            μ
+          
+        
+      
+    
+    {\displaystyle B_{\mu },{\widetilde {B}}_{\mu }}
+  
+;
+A metric, 
+  
+    
+      
+        
+          g
+          
+            μ
+            ν
+          
+        
+      
+    
+    {\displaystyle g_{\mu \nu }}
+  
+.
+
+
+Details
+The physical geometry, as seen by particles, represents the Finsler geometry–Randers type:
+
+  
+    
+      
+        d
+        s
+        =
+        
+          
+            −
+            
+              g
+              
+                μ
+                ν
+              
+            
+            d
+            
+              x
+              
+                μ
+              
+            
+            d
+            
+              x
+              
+                ν
+              
+            
+          
+        
+        +
+        
+          (
+          
+            
+              B
+              
+                μ
+              
+            
+            +
+            
+              
+                
+                  
+                    B
+                    ~
+                  
+                
+              
+              
+                μ
+              
+            
+          
+          )
+        
+        d
+        
+          x
+          
+            μ
+          
+        
+      
+    
+    {\displaystyle ds={\sqrt {-g_{\mu \nu }dx^{\mu }dx^{\nu }}}+\left(B_{\mu }+{\widetilde {B}}_{\mu }\right)dx^{\mu }}
+  
+
+This implies that the orbit of a particle with mass 
+  
+    
+      
+        m
+      
+    
+    {\displaystyle m}
+  
+ can be derived from the following effective action:
+
+  
+    
+      
+        S
+        =
+        m
+        ∫
+        d
+        τ
+        
+          (
+          
+            
+              
+                1
+                2
+              
+            
+            
+              
+                
+                  
+                    x
+                    ˙
+                  
+                
+              
+              
+                μ
+              
+            
+            
+              
+                
+                  
+                    x
+                    ˙
+                  
+                
+              
+              
+                ν
+              
+            
+            
+              g
+              
+                μ
+                ν
+              
+            
+            +
+            
+              (
+              
+                
+                  B
+                  
+                    μ
+                  
+                
+                +
+                
+                  
+                    
+                      
+                        B
+                        ~
+                      
+                    
+                  
+                  
+                    μ
+                  
+                
+              
+              )
+            
+            
+              
+                
+                  
+                    x
+                    ˙
+                  
+                
+              
+              
+                μ
+              
+            
+          
+          )
+        
+        .
+      
+    
+    {\displaystyle S=m\int d\tau \left({\frac {1}{2}}{\dot {x}}^{\mu }{\dot {x}}^{\nu }g_{\mu \nu }+\left(B_{\mu }+{\widetilde {B}}_{\mu }\right){\dot {x}}^{\mu }\right).}
+  
+
+The geometrical quantities are Riemannian. GVT, thus, is a bi-geometric gravity. 
+
+
+Action
+The metric's action coincides to that of the Einstein–Hilbert gravity:
+
+  
+    
+      
+        
+          S
+          
+            Grav
+          
+        
+        =
+        
+          
+            1
+            
+              16
+              π
+              G
+            
+          
+        
+        ∫
+        
+          d
+          
+            4
+          
+        
+        x
+        
+        
+          
+            −
+            g
+          
+        
+        R
+      
+    
+    {\displaystyle S_{\text{Grav}}={\frac {1}{16\pi G}}\int d^{4}x\,{\sqrt {-g}}R}
+  
+
+where 
+  
+    
+      
+        R
+      
+    
+    {\displaystyle R}
+  
+ is the Ricci scalar constructed out from the metric. The action of the gauge fields follow:
+
+  
+    
+      
+        
+          
+            
+              
+                
+                  S
+                  
+                    B
+                  
+                
+              
+              
+                
+                =
+                −
+                
+                  
+                    1
+                    
+                      16
+                      π
+                      G
+                      κ
+                      
+                        ℓ
+                        
+                          2
+                        
+                      
+                    
+                  
+                
+                ∫
+                
+                  d
+                  
+                    4
+                  
+                
+                x
+                
+                  
+                    −
+                    g
+                  
+                
+                
+                L
+                
+                  (
+                  
+                    
+                      
+                        
+                          ℓ
+                          
+                            2
+                          
+                        
+                        4
+                      
+                    
+                    
+                      B
+                      
+                        μ
+                        ν
+                      
+                    
+                    
+                      B
+                      
+                        μ
+                        ν
+                      
+                    
+                  
+                  )
+                
+              
+            
+            
+              
+                
+                  S
+                  
+                    
+                      
+                        B
+                        ~
+                      
+                    
+                  
+                
+              
+              
+                
+                =
+                −
+                
+                  
+                    1
+                    
+                      16
+                      π
+                      G
+                      
+                        
+                          
+                            κ
+                            ~
+                          
+                        
+                      
+                      
+                        
+                          
+                            
+                              ℓ
+                              ~
+                            
+                          
+                        
+                        
+                          2
+                        
+                      
+                    
+                  
+                
+                ∫
+                
+                  d
+                  
+                    4
+                  
+                
+                x
+                
+                  
+                    −
+                    g
+                  
+                
+                
+                L
+                
+                  (
+                  
+                    
+                      
+                        
+                          
+                            
+                              
+                                ℓ
+                                ~
+                              
+                            
+                          
+                          
+                            2
+                          
+                        
+                        4
+                      
+                    
+                    
+                      
+                        
+                          
+                            B
+                            ~
+                          
+                        
+                      
+                      
+                        μ
+                        ν
+                      
+                    
+                    
+                      
+                        
+                          
+                            B
+                            ~
+                          
+                        
+                      
+                      
+                        μ
+                        ν
+                      
+                    
+                  
+                  )
+                
+              
+            
+          
+        
+      
+    
+    {\displaystyle {\begin{aligned}S_{B}&=-{\frac {1}{16\pi G\kappa \ell ^{2}}}\int d^{4}x{\sqrt {-g}}\,L\left({\frac {\ell ^{2}}{4}}B_{\mu \nu }B^{\mu \nu }\right)\\S_{\widetilde {B}}&=-{\frac {1}{16\pi G{\widetilde {\kappa }}{\widetilde {\ell }}^{2}}}\int d^{4}x{\sqrt {-g}}\,L\left({\frac {{\widetilde {\ell }}^{2}}{4}}{\widetilde {B}}_{\mu \nu }{\widetilde {B}}^{\mu \nu }\right)\end{aligned}}}
+  
+
+where L has the following MOND asymptotic behaviors
+
+  
+    
+      
+        L
+        (
+        x
+        )
+        =
+        
+          
+            {
+            
+              
+                
+                  x
+                
+                
+                  x
+                  ≫
+                  1
+                
+              
+              
+                
+                  
+                    
+                      2
+                      3
+                    
+                  
+                  
+                    |
+                  
+                  x
+                  
+                    
+                      |
+                    
+                    
+                      
+                        3
+                        2
+                      
+                    
+                  
+                
+                
+                  x
+                  ⩽
+                  1
+                
+              
+            
+            
+          
+        
+      
+    
+    {\displaystyle L(x)={\begin{cases}x&x\gg 1\\{\frac {2}{3}}|x|^{\frac {3}{2}}&x\leqslant 1\end{cases}}}
+  
+
+and 
+  
+    
+      
+        κ
+        ,
+        
+          
+            
+              κ
+              ~
+            
+          
+        
+      
+    
+    {\displaystyle \kappa ,{\widetilde {\kappa }}}
+  
+ represent the coupling constants of the theory while 
+  
+    
+      
+        ℓ
+        ,
+        
+          
+            
+              ℓ
+              ~
+            
+          
+        
+      
+    
+    {\displaystyle \ell ,{\widetilde {\ell }}}
+  
+ are the parameters of the theory and 
+  
+    
+      
+        ℓ
+        <
+        
+          
+            
+              ℓ
+              ~
+            
+          
+        
+        .
+      
+    
+    {\displaystyle \ell <{\widetilde {\ell }}.}
+  
+
+
+Coupling to the matter
+Metric couples to the energy-momentum tensor. The matter current is the source field of both gauge fields. The matter current is
+
+  
+    
+      
+        
+          J
+          
+            μ
+          
+        
+        =
+        ρ
+        
+          u
+          
+            μ
+          
+        
+      
+    
+    {\displaystyle J^{\mu }=\rho u^{\mu }}
+  
+
+where 
+  
+    
+      
+        ρ
+      
+    
+    {\displaystyle \rho }
+  
+ is the density and 
+  
+    
+      
+        
+          u
+          
+            μ
+          
+        
+      
+    
+    {\displaystyle u^{\mu }}
+  
+ represents the four velocity.
+
+
+Regimes of the GVT theory
+GVT accommodates the Newtonian and MOND regime of gravity; but it admits the post-MONDian regime. 
+
+
+Strong and Newtonian regimes
+The strong and Newtonian regime of the theory is defined to be where holds:
+
+  
+    
+      
+        
+          
+            
+              
+                L
+                
+                  (
+                  
+                    
+                      
+                        
+                          ℓ
+                          
+                            2
+                          
+                        
+                        4
+                      
+                    
+                    
+                      B
+                      
+                        μ
+                        ν
+                      
+                    
+                    
+                      B
+                      
+                        μ
+                        ν
+                      
+                    
+                  
+                  )
+                
+              
+              
+                
+                =
+                
+                  
+                    
+                      ℓ
+                      
+                        2
+                      
+                    
+                    4
+                  
+                
+                
+                  B
+                  
+                    μ
+                    ν
+                  
+                
+                
+                  B
+                  
+                    μ
+                    ν
+                  
+                
+              
+            
+            
+              
+                L
+                
+                  (
+                  
+                    
+                      
+                        
+                          
+                            
+                              
+                                ℓ
+                                ~
+                              
+                            
+                          
+                          
+                            2
+                          
+                        
+                        4
+                      
+                    
+                    
+                      
+                        
+                          
+                            B
+                            ~
+                          
+                        
+                      
+                      
+                        μ
+                        ν
+                      
+                    
+                    
+                      
+                        
+                          
+                            B
+                            ~
+                          
+                        
+                      
+                      
+                        μ
+                        ν
+                      
+                    
+                  
+                  )
+                
+              
+              
+                
+                =
+                
+                  
+                    
+                      
+                        
+                          
+                            ℓ
+                            ~
+                          
+                        
+                      
+                      
+                        2
+                      
+                    
+                    4
+                  
+                
+                
+                  
+                    
+                      
+                        B
+                        ~
+                      
+                    
+                  
+                  
+                    μ
+                    ν
+                  
+                
+                
+                  
+                    
+                      
+                        B
+                        ~
+                      
+                    
+                  
+                  
+                    μ
+                    ν
+                  
+                
+              
+            
+          
+        
+      
+    
+    {\displaystyle {\begin{aligned}L\left({\frac {\ell ^{2}}{4}}B_{\mu \nu }B^{\mu \nu }\right)&={\frac {\ell ^{2}}{4}}B_{\mu \nu }B^{\mu \nu }\\L\left({\frac {{\widetilde {\ell }}^{2}}{4}}{\widetilde {B}}_{\mu \nu }{\widetilde {B}}^{\mu \nu }\right)&={\frac {{\widetilde {\ell }}^{2}}{4}}{\widetilde {B}}_{\mu \nu }{\widetilde {B}}^{\mu \nu }\end{aligned}}}
+  
+
+The consistency between the gravitoelectromagnetism approximation to the GVT theory and that predicted and measured by the Einstein–Hilbert gravity demands that 
+
+  
+    
+      
+        κ
+        +
+        
+          
+            
+              κ
+              ~
+            
+          
+        
+        =
+        0
+      
+    
+    {\displaystyle \kappa +{\widetilde {\kappa }}=0}
+  
+
+which results in 
+
+  
+    
+      
+        
+          B
+          
+            μ
+          
+        
+        +
+        
+          
+            
+              
+                B
+                ~
+              
+            
+          
+          
+            μ
+          
+        
+        =
+        0.
+      
+    
+    {\displaystyle B_{\mu }+{\widetilde {B}}_{\mu }=0.}
+  
+
+So the theory coincides to the Einstein–Hilbert gravity in its Newtonian and strong regimes.
+
+
+MOND regime
+The MOND regime of the theory is defined to be
+
+  
+    
+      
+        
+          
+            
+              
+                L
+                
+                  (
+                  
+                    
+                      
+                        
+                          ℓ
+                          
+                            2
+                          
+                        
+                        4
+                      
+                    
+                    
+                      B
+                      
+                        μ
+                        ν
+                      
+                    
+                    
+                      B
+                      
+                        μ
+                        ν
+                      
+                    
+                  
+                  )
+                
+              
+              
+                
+                =
+                
+                  
+                    |
+                    
+                      
+                        
+                          
+                            ℓ
+                            
+                              2
+                            
+                          
+                          4
+                        
+                      
+                      
+                        B
+                        
+                          μ
+                          ν
+                        
+                      
+                      
+                        B
+                        
+                          μ
+                          ν
+                        
+                      
+                    
+                    |
+                  
+                  
+                    
+                      3
+                      2
+                    
+                  
+                
+              
+            
+            
+              
+                L
+                
+                  (
+                  
+                    
+                      
+                        
+                          
+                            
+                              
+                                ℓ
+                                ~
+                              
+                            
+                          
+                          
+                            2
+                          
+                        
+                        4
+                      
+                    
+                    
+                      
+                        
+                          
+                            B
+                            ~
+                          
+                        
+                      
+                      
+                        μ
+                        ν
+                      
+                    
+                    
+                      
+                        
+                          
+                            B
+                            ~
+                          
+                        
+                      
+                      
+                        μ
+                        ν
+                      
+                    
+                  
+                  )
+                
+              
+              
+                
+                =
+                
+                  
+                    
+                      
+                        
+                          
+                            ℓ
+                            ~
+                          
+                        
+                      
+                      
+                        2
+                      
+                    
+                    4
+                  
+                
+                
+                  
+                    
+                      
+                        B
+                        ~
+                      
+                    
+                  
+                  
+                    μ
+                    ν
+                  
+                
+                
+                  
+                    
+                      
+                        B
+                        ~
+                      
+                    
+                  
+                  
+                    μ
+                    ν
+                  
+                
+              
+            
+          
+        
+      
+    
+    {\displaystyle {\begin{aligned}L\left({\frac {\ell ^{2}}{4}}B_{\mu \nu }B^{\mu \nu }\right)&=\left|{\frac {\ell ^{2}}{4}}B_{\mu \nu }B^{\mu \nu }\right|^{\frac {3}{2}}\\L\left({\frac {{\widetilde {\ell }}^{2}}{4}}{\widetilde {B}}_{\mu \nu }{\widetilde {B}}^{\mu \nu }\right)&={\frac {{\widetilde {\ell }}^{2}}{4}}{\widetilde {B}}_{\mu \nu }{\widetilde {B}}^{\mu \nu }\end{aligned}}}
+  
+
+So the action for the 
+  
+    
+      
+        
+          B
+          
+            μ
+          
+        
+      
+    
+    {\displaystyle B_{\mu }}
+  
+ field becomes aquadratic. For the static mass distribution, the theory then converts to the AQUAL model of gravity with the critical acceleration of
+
+  
+    
+      
+        
+          a
+          
+            0
+          
+        
+        =
+        
+          
+            
+              4
+              
+                
+                  2
+                
+              
+              κ
+              
+                c
+                
+                  2
+                
+              
+            
+            ℓ
+          
+        
+      
+    
+    {\displaystyle a_{0}={\frac {4{\sqrt {2}}\kappa c^{2}}{\ell }}}
+  
+
+So the GVT theory is capable of reproducing the flat rotational velocity curves of galaxies. The current observations do not fix 
+  
+    
+      
+        κ
+      
+    
+    {\displaystyle \kappa }
+  
+ which is supposedly of order one.  
+
+
+Post-MONDian regime
+The post-MONDian regime of the theory is defined where both of the actions of the 
+  
+    
+      
+        
+          B
+          
+            μ
+          
+        
+        ,
+        
+          
+            
+              
+                B
+                ~
+              
+            
+          
+          
+            μ
+          
+        
+      
+    
+    {\displaystyle B_{\mu },{\widetilde {B}}_{\mu }}
+  
+ are aquadratic. The MOND type behavior is suppressed in this regime due to the contribution of the second gauge field. 
+
+
+See also
+Dark energy
+Dark fluid
+Dark matter
+General theory of relativity
+Law of universal gravitation
+Modified Newtonian dynamics
+Nonsymmetric gravitational theory
+Pioneer anomaly
+Scalar – scalar field
+Scalar–tensor–vector gravity
+Tensor
+Vector
+
+
+References

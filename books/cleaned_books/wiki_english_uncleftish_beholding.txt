@@ -1,0 +1,15 @@
+"Uncleftish Beholding" is a short text by Poul Anderson, first published in the Mid-December 1989 issue of the magazine Analog Science Fiction and Fact (with no indication of its fictional or factual status) and included in his anthology All One Universe (1996).
+It is designed to illustrate what English might look like without its large number of words derived from languages such as French, Greek, and Latin, especially with regard to the proportion of scientific words with origins in those languages.
+Written as a demonstration of linguistic purism in English, the work explains atomic theory using Germanic words almost exclusively and coining new words when necessary; many of these new words have cognates in modern German, an important scientific language in its own right.
+The title phrase uncleftish beholding calques "atomic theory." To illustrate, the text begins:
+For most of its being, mankind did not know what things are made of, but could only guess.
+With the growth of worldken, we began to learn, and today we have a beholding of stuff and work that watching bears out, both in the workstead and in daily life.
+It goes on to define firststuffs (chemical elements), such as waterstuff (hydrogen), sourstuff (oxygen), and ymirstuff (uranium), as well as bulkbits (molecules), bindings (compounds), and several other terms important to uncleftish worldken (atomic science).
+Wasserstoff and Sauerstoff are the modern German words for hydrogen and oxygen, and in Dutch the modern equivalents are waterstof and zuurstof.
+Sunstuff refers to helium, which derives from ἥλιος, the Ancient Greek word for 'sun'.
+Ymirstuff references Ymir, a giant in Norse mythology similar to Uranus in Greek mythology.
+The vocabulary used in "Uncleftish Beholding" does not completely derive from Anglo-Saxon.
+Around, from Old French reond (Modern French rond), completely displaced Old English ymbe (modern English umbe (now obsolete), cognate to German um and Latin ambi-) and left no "native" English word for this concept.
+The text also contains the French-derived words rest, ordinary and sort.
+The text gained increased exposure and popularity after being circulated around the Internet, and has served as inspiration for some inventors of Germanic English conlangs.
+Douglas Hofstadter, in discussing the piece in his book Le Ton beau de Marot, jocularly refers to the use of only Germanic roots for scientific pieces as "Ander-Saxon."

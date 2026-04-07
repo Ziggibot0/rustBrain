@@ -1,0 +1,38 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(where yt-dlp:*)",
+      "Bash(pip install:*)",
+      "Bash(wc -l C:UsersseakelloDesktoprustBrainbookscleaned_books/*.txt)",
+      "Bash(python clean_books.py)",
+      "Bash(cmd.exe /c \"taskkill /IM caden.exe /F\")",
+      "Bash(cmd.exe /c \"tasklist | findstr caden\")",
+      "Bash(cmd.exe /c \"tasklist /FI \\\\\"IMAGENAME eq caden.exe\\\\\"\")",
+      "Bash(cmd.exe /c \"del /F /Q C:\\\\Users\\\\seakello\\\\Desktop\\\\rustBrain\\\\target\\\\release\\\\caden.exe\")",
+      "Bash(cargo run:*)",
+      "Bash(timeout 45)",
+      "Bash(cmd.exe /c \"if exist C:\\\\Users\\\\seakello\\\\Desktop\\\\rustBrain\\\\target\\\\release\\\\caden.exe \\(echo EXISTS\\) else \\(echo DELETED\\)\")",
+      "Bash(cmd.exe /c \"for /f \\\\\"tokens=5\\\\\" %a in \\('netstat -aon ^| findstr :7070 ^| findstr LISTENING'\\) do taskkill /PID %a /F\")",
+      "Bash(cmd.exe /c \"netstat -aon | findstr :7070\")",
+      "Bash(cmd.exe /c \"tasklist /FI \\\\\"IMAGENAME eq caden.exe\\\\\" /FO TABLE\")",
+      "Bash(cmd.exe /c \"netstat -ano | findstr 7070\")",
+      "Bash(./target/release/caden.exe)",
+      "Bash(cmd.exe /c \"powershell -Command \\\\\"Get-NetTCPConnection -LocalPort 7070 -ErrorAction SilentlyContinue | Select-Object OwningProcess,State\\\\\"\")",
+      "Bash(cmd.exe /c \"taskkill /IM caden.exe /F & taskkill /IM caden_old.exe /F\")",
+      "Bash(cmd.exe /c \"netstat -ano | findstr :7070\")",
+      "Bash(cmd.exe /c \"powershell -Command \\\\\"Get-NetTCPConnection -LocalPort 7070 | Select-Object LocalPort,State,OwningProcess | Format-Table\\\\\"\")",
+      "Bash(cmd.exe /c \"powershell Get-NetTCPConnection -LocalPort 7070\")",
+      "Bash(cmd.exe /c \"netsh interface ipv4 show excludedportrange protocol=tcp\")",
+      "Read(//c/Users/seakello/Desktop/rustBrain/**)",
+      "Read(//c/Users/seakello/Desktop/rustBrain/src/**)",
+      "Read(//if let Some/\\(input/\\) = text_input /{/,/} / end if let Some/\\(input/\\) = text_input/**)",
+      "Bash(node -e ':*)",
+      "Bash(python -m json.tool --no-ensure-ascii)",
+      "Bash(py --version)",
+      "Bash(python -c ':*)"
+    ],
+    "additionalDirectories": [
+      "C:\\Users\\seakello\\Desktop\\rustBrain\\books\\cleaned_books"
+    ]
+  }
+}

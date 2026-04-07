@@ -1,0 +1,1780 @@
+Title: Kaluza–Klein–Christoffel symbol
+Domain: physical_laws
+Source: Wikipedia
+
+In Kaluza–Klein theory, a unification of general relativity and electromagnetism, the five-fimensional Kaluza–Klein–Christoffel symbol is the generalization of the four-dimensional Christoffel symbol. They directly appear in the geodesic equations of Kaluza–Klein theory and indirectly through the Kaluza–Klein–Riemann curvature tensor also appear in the Kaluza–Klein–Einstein field equations.
+The Kaluza–Klein–Christoffel symbols are named after Theodor Kaluza, Oskar Klein and Elwin Bruno Christoffel.
+
+
+Definition
+Let 
+  
+    
+      
+        
+          
+            
+              
+                g
+                ~
+              
+            
+          
+          
+            a
+            b
+          
+        
+      
+    
+    {\displaystyle {\widetilde {g}}_{ab}}
+  
+ be the Kaluza–Klein metric. The Kaluza–Klein–Christoffel symbols are given by:
+
+  
+    
+      
+        
+          
+            
+              
+                Γ
+                ~
+              
+            
+          
+          
+            a
+            b
+          
+          
+            c
+          
+        
+        :=
+        
+          
+            1
+            2
+          
+        
+        
+          
+            
+              
+                g
+                ~
+              
+            
+          
+          
+            c
+            d
+          
+        
+        (
+        
+          ∂
+          
+            a
+          
+        
+        
+          
+            
+              
+                g
+                ~
+              
+            
+          
+          
+            b
+            d
+          
+        
+        +
+        
+          ∂
+          
+            b
+          
+        
+        
+          
+            
+              
+                g
+                ~
+              
+            
+          
+          
+            a
+            d
+          
+        
+        −
+        
+          ∂
+          
+            d
+          
+        
+        
+          
+            
+              
+                g
+                ~
+              
+            
+          
+          
+            a
+            b
+          
+        
+        )
+        .
+      
+    
+    {\displaystyle {\widetilde {\Gamma }}_{ab}^{c}:={\frac {1}{2}}{\widetilde {g}}^{cd}(\partial _{a}{\widetilde {g}}_{bd}+\partial _{b}{\widetilde {g}}_{ad}-\partial _{d}{\widetilde {g}}_{ab}).}
+  
+
+
+Properties
+For non-compactified spacetime indices, the Kaluza–Klein–Christoffel symbols don't reduce to the ordinary Christoffel symbols. Instead one has:
+
+  
+    
+      
+        
+          
+            
+              
+                Γ
+                ~
+              
+            
+          
+          
+            μ
+            ν
+          
+          
+            σ
+          
+        
+        =
+        
+          Γ
+          
+            μ
+            ν
+          
+          
+            σ
+          
+        
+        −
+        
+          
+            1
+            2
+          
+        
+        
+          A
+          
+            σ
+          
+        
+        
+          (
+          
+            
+              ∂
+              
+                μ
+              
+            
+            
+              (
+              
+                
+                  ϕ
+                  
+                    2
+                  
+                
+                
+                  A
+                  
+                    ν
+                  
+                
+              
+              )
+            
+            +
+            
+              ∂
+              
+                ν
+              
+            
+            
+              (
+              
+                
+                  ϕ
+                  
+                    2
+                  
+                
+                
+                  A
+                  
+                    μ
+                  
+                
+              
+              )
+            
+          
+          )
+        
+        .
+      
+    
+    {\displaystyle {\widetilde {\Gamma }}_{\mu \nu }^{\sigma }=\Gamma _{\mu \nu }^{\sigma }-{\frac {1}{2}}A^{\sigma }\left(\partial _{\mu }\left(\phi ^{2}A_{\nu }\right)+\partial _{\nu }\left(\phi ^{2}A_{\mu }\right)\right).}
+  
+
+For compactified spacetime indices, the Kaluza–Klein–Christoffel symbols simplify with the cylinder condition:
+
+  
+    
+      
+        
+          
+            
+              
+                Γ
+                ~
+              
+            
+          
+          
+            44
+          
+          
+            μ
+          
+        
+        =
+        −
+        
+          
+            1
+            2
+          
+        
+        
+          
+            
+              
+                g
+                ~
+              
+            
+          
+          
+            μ
+            d
+          
+        
+        
+          ∂
+          
+            d
+          
+        
+        
+          
+            
+              
+                g
+                ~
+              
+            
+          
+          
+            44
+          
+        
+        =
+        −
+        
+          
+            1
+            2
+          
+        
+        
+          
+            
+              
+                g
+                ~
+              
+            
+          
+          
+            μ
+            ν
+          
+        
+        
+          ∂
+          
+            ν
+          
+        
+        
+          
+            
+              
+                g
+                ~
+              
+            
+          
+          
+            44
+          
+        
+        =
+        −
+        ϕ
+        
+          g
+          
+            μ
+            ν
+          
+        
+        
+          ∂
+          
+            ν
+          
+        
+        ϕ
+        ,
+      
+    
+    {\displaystyle {\widetilde {\Gamma }}_{44}^{\mu }=-{\frac {1}{2}}{\widetilde {g}}^{\mu d}\partial _{d}{\widetilde {g}}_{44}=-{\frac {1}{2}}{\widetilde {g}}^{\mu \nu }\partial _{\nu }{\widetilde {g}}_{44}=-\phi g^{\mu \nu }\partial _{\nu }\phi ,}
+  
+
+  
+    
+      
+        
+          
+            
+              
+                Γ
+                ~
+              
+            
+          
+          
+            44
+          
+          
+            4
+          
+        
+        =
+        −
+        
+          
+            1
+            2
+          
+        
+        
+          
+            
+              
+                g
+                ~
+              
+            
+          
+          
+            4
+            d
+          
+        
+        
+          ∂
+          
+            d
+          
+        
+        
+          
+            
+              
+                g
+                ~
+              
+            
+          
+          
+            44
+          
+        
+        =
+        −
+        
+          
+            1
+            2
+          
+        
+        
+          
+            
+              
+                g
+                ~
+              
+            
+          
+          
+            4
+            ν
+          
+        
+        
+          ∂
+          
+            ν
+          
+        
+        
+          
+            
+              
+                g
+                ~
+              
+            
+          
+          
+            44
+          
+        
+        =
+        ϕ
+        
+          A
+          
+            ν
+          
+        
+        
+          ∂
+          
+            ν
+          
+        
+        ϕ
+        .
+      
+    
+    {\displaystyle {\widetilde {\Gamma }}_{44}^{4}=-{\frac {1}{2}}{\widetilde {g}}^{4d}\partial _{d}{\widetilde {g}}_{44}=-{\frac {1}{2}}{\widetilde {g}}^{4\nu }\partial _{\nu }{\widetilde {g}}_{44}=\phi A^{\nu }\partial _{\nu }\phi .}
+  
+
+Analogous to the ordinary Christoffel symbol, but additionally using the relation 
+  
+    
+      
+        
+          
+            
+              g
+              ~
+            
+          
+        
+        =
+        
+          ϕ
+          
+            2
+          
+        
+        g
+      
+    
+    {\displaystyle {\widetilde {g}}=\phi ^{2}g}
+  
+, one has:
+
+  
+    
+      
+        
+          
+            
+              
+                Γ
+                ~
+              
+            
+          
+          
+            a
+            b
+          
+          
+            a
+          
+        
+        =
+        
+          ∂
+          
+            b
+          
+        
+        ln
+        ⁡
+        
+          
+            −
+            
+              
+                
+                  g
+                  ~
+                
+              
+            
+          
+        
+        =
+        
+          ∂
+          
+            b
+          
+        
+        ln
+        ⁡
+        
+          (
+          
+            ϕ
+            
+              
+                −
+                g
+              
+            
+          
+          )
+        
+        .
+      
+    
+    {\displaystyle {\widetilde {\Gamma }}_{ab}^{a}=\partial _{b}\ln {\sqrt {-{\widetilde {g}}}}=\partial _{b}\ln \left(\phi {\sqrt {-g}}\right).}
+  
+
+
+Kaluza–Klein geodesic equation
+The Kaluza–Klein Christoffel symbols are of particular importance in the Kaluza–Klein geodesic equation, which is the geodesic equation based on the Kaluza–Klein metric. These can be separated with respect to non-compactified and compactified spacetime indices with the respective simplifcations of the Kaluza–Klein Christoffel symbols above entering:
+
+  
+    
+      
+        
+          
+            
+              
+                
+                  
+                    
+                      
+                        x
+                        ¨
+                      
+                    
+                  
+                  
+                    σ
+                  
+                
+                =
+                −
+                
+                  
+                    
+                      
+                        Γ
+                        ~
+                      
+                    
+                  
+                  
+                    a
+                    b
+                  
+                  
+                    σ
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    a
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    b
+                  
+                
+              
+              
+                
+                =
+                
+                  
+                    
+                      
+                        Γ
+                        ~
+                      
+                    
+                  
+                  
+                    μ
+                    ν
+                  
+                  
+                    σ
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    μ
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    ν
+                  
+                
+                +
+                2
+                
+                  
+                    
+                      
+                        Γ
+                        ~
+                      
+                    
+                  
+                  
+                    μ
+                    4
+                  
+                  
+                    σ
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    μ
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    4
+                  
+                
+                +
+                
+                  
+                    
+                      
+                        Γ
+                        ~
+                      
+                    
+                  
+                  
+                    44
+                  
+                  
+                    σ
+                  
+                
+                
+                  
+                    (
+                    
+                      
+                        
+                          
+                            x
+                            ˙
+                          
+                        
+                      
+                      
+                        4
+                      
+                    
+                    )
+                  
+                  
+                    2
+                  
+                
+              
+            
+            
+              
+              
+                
+                =
+                
+                  (
+                  
+                    −
+                    
+                      Γ
+                      
+                        μ
+                        ν
+                      
+                      
+                        σ
+                      
+                    
+                    +
+                    
+                      A
+                      
+                        σ
+                      
+                    
+                    
+                      ∂
+                      
+                        μ
+                      
+                    
+                    (
+                    ϕ
+                    
+                      A
+                      
+                        ν
+                      
+                    
+                    )
+                  
+                  )
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    μ
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    ν
+                  
+                
+                +
+                2
+                
+                  
+                    
+                      
+                        Γ
+                        ~
+                      
+                    
+                  
+                  
+                    μ
+                    4
+                  
+                  
+                    σ
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    μ
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    4
+                  
+                
+                −
+                ϕ
+                
+                  g
+                  
+                    σ
+                    κ
+                  
+                
+                (
+                
+                  ∂
+                  
+                    κ
+                  
+                
+                ϕ
+                )
+                
+                  
+                    (
+                    
+                      
+                        
+                          
+                            x
+                            ˙
+                          
+                        
+                      
+                      
+                        4
+                      
+                    
+                    )
+                  
+                  
+                    2
+                  
+                
+                ;
+              
+            
+          
+        
+      
+    
+    {\displaystyle {\begin{aligned}{\ddot {x}}^{\sigma }=-{\widetilde {\Gamma }}_{ab}^{\sigma }{\dot {x}}^{a}{\dot {x}}^{b}&={\widetilde {\Gamma }}_{\mu \nu }^{\sigma }{\dot {x}}^{\mu }{\dot {x}}^{\nu }+2{\widetilde {\Gamma }}_{\mu 4}^{\sigma }{\dot {x}}^{\mu }{\dot {x}}^{4}+{\widetilde {\Gamma }}_{44}^{\sigma }\left({\dot {x}}^{4}\right)^{2}\\&=\left(-\Gamma _{\mu \nu }^{\sigma }+A^{\sigma }\partial _{\mu }(\phi A_{\nu })\right){\dot {x}}^{\mu }{\dot {x}}^{\nu }+2{\widetilde {\Gamma }}_{\mu 4}^{\sigma }{\dot {x}}^{\mu }{\dot {x}}^{4}-\phi g^{\sigma \kappa }(\partial _{\kappa }\phi )\left({\dot {x}}^{4}\right)^{2};\end{aligned}}}
+  
+
+  
+    
+      
+        
+          
+            
+              
+                
+                  
+                    
+                      
+                        x
+                        ¨
+                      
+                    
+                  
+                  
+                    4
+                  
+                
+                =
+                −
+                
+                  
+                    
+                      
+                        Γ
+                        ~
+                      
+                    
+                  
+                  
+                    a
+                    b
+                  
+                  
+                    4
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    a
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    b
+                  
+                
+              
+              
+                
+                =
+                
+                  
+                    
+                      
+                        Γ
+                        ~
+                      
+                    
+                  
+                  
+                    μ
+                    ν
+                  
+                  
+                    4
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    μ
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    ν
+                  
+                
+                +
+                2
+                
+                  
+                    
+                      
+                        Γ
+                        ~
+                      
+                    
+                  
+                  
+                    μ
+                    4
+                  
+                  
+                    4
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    μ
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    4
+                  
+                
+                +
+                
+                  
+                    
+                      
+                        Γ
+                        ~
+                      
+                    
+                  
+                  
+                    44
+                  
+                  
+                    4
+                  
+                
+                
+                  
+                    (
+                    
+                      
+                        
+                          
+                            x
+                            ˙
+                          
+                        
+                      
+                      
+                        4
+                      
+                    
+                    )
+                  
+                  
+                    2
+                  
+                
+              
+            
+            
+              
+              
+                
+                =
+                
+                  
+                    
+                      
+                        Γ
+                        ~
+                      
+                    
+                  
+                  
+                    μ
+                    ν
+                  
+                  
+                    4
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    μ
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    ν
+                  
+                
+                +
+                2
+                
+                  
+                    
+                      
+                        Γ
+                        ~
+                      
+                    
+                  
+                  
+                    μ
+                    4
+                  
+                  
+                    4
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    μ
+                  
+                
+                
+                  
+                    
+                      
+                        x
+                        ˙
+                      
+                    
+                  
+                  
+                    4
+                  
+                
+                +
+                ϕ
+                
+                  A
+                  
+                    σ
+                  
+                
+                (
+                
+                  ∂
+                  
+                    σ
+                  
+                
+                ϕ
+                )
+                
+                  
+                    (
+                    
+                      
+                        
+                          
+                            x
+                            ˙
+                          
+                        
+                      
+                      
+                        4
+                      
+                    
+                    )
+                  
+                  
+                    2
+                  
+                
+                .
+              
+            
+          
+        
+      
+    
+    {\displaystyle {\begin{aligned}{\ddot {x}}^{4}=-{\widetilde {\Gamma }}_{ab}^{4}{\dot {x}}^{a}{\dot {x}}^{b}&={\widetilde {\Gamma }}_{\mu \nu }^{4}{\dot {x}}^{\mu }{\dot {x}}^{\nu }+2{\widetilde {\Gamma }}_{\mu 4}^{4}{\dot {x}}^{\mu }{\dot {x}}^{4}+{\widetilde {\Gamma }}_{44}^{4}\left({\dot {x}}^{4}\right)^{2}\\&={\widetilde {\Gamma }}_{\mu \nu }^{4}{\dot {x}}^{\mu }{\dot {x}}^{\nu }+2{\widetilde {\Gamma }}_{\mu 4}^{4}{\dot {x}}^{\mu }{\dot {x}}^{4}+\phi A^{\sigma }(\partial _{\sigma }\phi )\left({\dot {x}}^{4}\right)^{2}.\end{aligned}}}
+  
+
+The first equation now contains the ordinary geodesic equation 
+  
+    
+      
+        
+          
+            
+              
+                x
+                ¨
+              
+            
+          
+          
+            σ
+          
+        
+        =
+        −
+        
+          Γ
+          
+            μ
+            ν
+          
+          
+            σ
+          
+        
+        
+          
+            
+              
+                x
+                ˙
+              
+            
+          
+          
+            μ
+          
+        
+        
+          
+            
+              
+                x
+                ˙
+              
+            
+          
+          
+            ν
+          
+        
+      
+    
+    {\displaystyle {\ddot {x}}^{\sigma }=-\Gamma _{\mu \nu }^{\sigma }{\dot {x}}^{\mu }{\dot {x}}^{\nu }}
+  
+ with additional terms all coming from the additional dimension. The second equation is fully based on it.
+A special case, which strongly simplifies both equations, is when there is no movement in any non-compactified dimension, meaning 
+  
+    
+      
+        
+          
+            
+              
+                x
+                ˙
+              
+            
+          
+          
+            μ
+          
+        
+        =
+        0
+      
+    
+    {\displaystyle {\dot {x}}^{\mu }=0}
+  
+. In this case, there is only movement in the compactified dimension. The first equation then simplifies to 
+  
+    
+      
+        
+          
+            
+              
+                x
+                ¨
+              
+            
+          
+          
+            σ
+          
+        
+        =
+        −
+        ϕ
+        
+          g
+          
+            σ
+            κ
+          
+        
+        (
+        
+          ∂
+          
+            κ
+          
+        
+        ϕ
+        )
+        
+          
+            (
+            
+              
+                
+                  
+                    x
+                    ˙
+                  
+                
+              
+              
+                4
+              
+            
+            )
+          
+          
+            2
+          
+        
+      
+    
+    {\displaystyle {\ddot {x}}^{\sigma }=-\phi g^{\sigma \kappa }(\partial _{\kappa }\phi )\left({\dot {x}}^{4}\right)^{2}}
+  
+, which means that (using 
+  
+    
+      
+        ϕ
+        ≠
+        0
+      
+    
+    {\displaystyle \phi \neq 0}
+  
+, otherwise the Kaluza–Klein metric would become singular) the condition 
+  
+    
+      
+        
+          g
+          
+            σ
+            κ
+          
+        
+        
+          ∂
+          
+            κ
+          
+        
+        ϕ
+        =
+        0
+      
+    
+    {\displaystyle g^{\sigma \kappa }\partial _{\kappa }\phi =0}
+  
+ is required for this to stay the case. The second equation then simplifies to 
+  
+    
+      
+        
+          
+            
+              
+                x
+                ¨
+              
+            
+          
+          
+            4
+          
+        
+        =
+        −
+        ϕ
+        
+          A
+          
+            σ
+          
+        
+        (
+        
+          ∂
+          
+            σ
+          
+        
+        ϕ
+        )
+        
+          
+            (
+            
+              
+                
+                  
+                    x
+                    ˙
+                  
+                
+              
+              
+                4
+              
+            
+            )
+          
+          
+            2
+          
+        
+      
+    
+    {\displaystyle {\ddot {x}}^{4}=-\phi A^{\sigma }(\partial _{\sigma }\phi )\left({\dot {x}}^{4}\right)^{2}}
+  
+ and the front term 
+  
+    
+      
+        −
+        ϕ
+        
+          A
+          
+            σ
+          
+        
+        
+          ∂
+          
+            σ
+          
+        
+        ϕ
+      
+    
+    {\displaystyle -\phi A^{\sigma }\partial _{\sigma }\phi }
+  
+ is in fact a constant along the geodesic using 
+  
+    
+      
+        
+          x
+          
+            μ
+          
+        
+        =
+        
+          c
+          o
+          n
+          s
+          t
+        
+      
+    
+    {\displaystyle x^{\mu }=\mathrm {const} }
+  
+ and the cylinder condition. For 
+  
+    
+      
+        a
+        ≠
+        0
+      
+    
+    {\displaystyle a\neq 0}
+  
+ a solution with additional constants of integration 
+  
+    
+      
+        b
+        ,
+        c
+        ∈
+        
+          R
+        
+      
+    
+    {\displaystyle b,c\in \mathbb {R} }
+  
+ (which can be determined from the initial values 
+  
+    
+      
+        
+          x
+          
+            4
+          
+        
+        (
+        0
+        )
+      
+    
+    {\displaystyle x^{4}(0)}
+  
+ and 
+  
+    
+      
+        
+          
+            
+              
+                x
+                ˙
+              
+            
+          
+          
+            4
+          
+        
+        (
+        0
+        )
+      
+    
+    {\displaystyle {\dot {x}}^{4}(0)}
+  
+) is given by:
+
+  
+    
+      
+        
+          x
+          
+            4
+          
+        
+        (
+        t
+        )
+        =
+        
+          
+            1
+            a
+          
+        
+        ln
+        ⁡
+        
+          |
+        
+        a
+        t
+        +
+        b
+        
+          |
+        
+        +
+        c
+        ;
+      
+    
+    {\displaystyle x^{4}(t)={\frac {1}{a}}\ln |at+b|+c;}
+  
+
+  
+    
+      
+        
+          
+            
+              
+                x
+                ˙
+              
+            
+          
+          
+            4
+          
+        
+        (
+        t
+        )
+        =
+        
+          
+            1
+            
+              a
+              t
+              +
+              b
+            
+          
+        
+        .
+      
+    
+    {\displaystyle {\dot {x}}^{4}(t)={\frac {1}{at+b}}.}
+  
+
+This describes an asymptotic stop using 
+  
+    
+      
+        
+          lim
+          
+            t
+            →
+            ∞
+          
+        
+        
+          
+            
+              
+                x
+                ˙
+              
+            
+          
+          
+            4
+          
+        
+        (
+        t
+        )
+        =
+        0
+      
+    
+    {\displaystyle \lim _{t\rightarrow \infty }{\dot {x}}^{4}(t)=0}
+  
+.
+
+
+Literature
+Overduin, J. M.; Wesson, P. S. (1997). "Kaluza–Klein Gravity". Physics Reports. 283 (5): 303–378. arXiv:gr-qc/9805018. Bibcode:1997PhR...283..303O. doi:10.1016/S0370-1573(96)00046-4. S2CID 119087814.
+Sabine Hossenfelder (2003). Schwarze Löcher in Extra-Dimensionen: Eigenschaften und Nachweis (PDF) (PhD thesis) (in German). Frankfurt am Main. Retrieved 2026-01-18.
+Choquet-Bruhat, Yvonne (2008). General Relativity and the Einstein equations. Oxford Mathematical Monographs. Oxford University Press. ISBN 978-0-19-923072-3. ISSN 0964-9174.
+Pope, Chris. "Kaluza–Klein Theory" (PDF).
+
+
+References

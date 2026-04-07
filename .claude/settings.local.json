@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cp /c/Users/seakello/Desktop/rustBrain/main.rs /c/Users/seakello/Desktop/rustBrain/src/main.rs)",
+      "Bash(cp /c/Users/seakello/Desktop/rustBrain/bin/brain_diag.rs /c/Users/seakello/Desktop/rustBrain/src/bin/brain_diag.rs)",
+      "Bash(cargo check:*)",
+      "Bash(git init:*)",
+      "Bash(rm /c/Users/seakello/Desktop/rustBrain/main.rs)",
+      "Bash(rm -rf /c/Users/seakello/Desktop/rustBrain/bin/)",
+      "Bash(curl:*)",
+      "Bash(python -m json.tool)",
+      "Bash(taskkill //F //IM caden.exe)",
+      "Bash(pkill -f \"target/release/caden\")",
+      "Bash(python -c \"import csv; r=csv.reader\\(open\\(''C:/Users/seakello/Desktop/rustBrain/books/cleaned_books/analysisOfMind.csv''\\)\\); rows=list\\(r\\); print\\(f''{len\\(rows\\)} records, first: {rows[0][0][:80]}''\\)\")",
+      "Bash(python books/clean_books.py)",
+      "Bash(cargo build:*)",
+      "Bash(grep -A2 'name = \"\"axum\"\"' Cargo.lock)",
+      "Bash(taskkill /IM caden.exe /F)",
+      "Bash(echo \"exit: $?\")"
+    ]
+  }
+}

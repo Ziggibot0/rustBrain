@@ -1,0 +1,32 @@
+[package]
+name = "caden"
+version = "4.0.0"
+edition = "2021"
+
+[[bin]]
+name = "caden"
+path = "src/main.rs"
+
+[[bin]]
+name = "brain_diag"
+path = "src/bin/brain_diag.rs"
+
+[[bin]]
+name = "brain_analytics"
+path = "src/bin/brain_analytics.rs"
+
+[dependencies]
+axum = { version = "0.7", features = ["multipart"] }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+memmap2 = "0.9"
+crossbeam-channel = "0.5"
+csv = "1"
+eframe = "0.31"
+egui_plot = "0.31"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

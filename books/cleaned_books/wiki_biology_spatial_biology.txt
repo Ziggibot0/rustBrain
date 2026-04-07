@@ -1,0 +1,17 @@
+Title: Spatial biology Domain: biology Source: Wikipedia
+Spatial biology is the study of biomolecules and cells in their native three-dimensional context.
+Spatial biology encompasses different levels of cellular resolution including (1) subcellular localization of DNA, RNA, and proteins, (2) single-cell resolution and in situ communications like cell-cell interactions and cell signaling, (3) cellular neighborhoods, regions, or microenvironments, and (4) tissue architecture and organization in organs.
+Dysregulation of tissue organization is a common feature in human disease progression including tumorigenesis and neurodegeneration.
+Many fields within biology are studied for their individual contribution to spatial biology.
+Spatial transcriptomics measures mRNA transcript abundance and distribution in situ across a tissue.
+Spatial method for RNA in situ detection is first described in a 1969 landmark paper by Joseph G. Gall and Mary-Lou Pardue.
+Previous to spatial transcriptomics techniques, whole transcriptome profiling lacked spatial context because tissues were ground up in bulk RNA-seq or dissociated into single cells suspensions in single cell RNA-seq.
+Although some literature refers to "spatial genomics" for RNA, growing consensus has settled on usage of "spatial transcriptomics" or "spatially resolved transcriptomics."
+Spatial proteomics Spatial proteomics measures the localization and abundance of proteins at the subcellular level across a tissue.
+Immunohistochemistry-based spatial proteomic methods include oligo barcoded antibodies, cyclic immunofluorescence (cycIF), co-detection by indexing (CODEX), iterative bleaching extends multiplicity (IBEX), multiplexed ion beam imaging (MIBI) and imaging mass cytometry (IMC).
+Other methods includes deep visual proteomics that profile protein expression in single cells by laser capture microdissection and mass spectroscopy.
+The term "spatial medicine" is recently coined by Eric Topol to refer to a study that used deep visual proteomics to find a therapeutic treatment for patients with a rare skin condition.
+Spatial genomics Spatial genomics localizes the native three dimensional genome architecture within the nucleus.
+Nuclear organization of chromosomes and how chromosomes are positioned and folded has implications for gene regulation, transcription, DNA replication, DNA damage repair, and cell division.
+Spatial omics vs Spatial Biology Spatial omics refers to the collection of high-throughput molecular profiling techniques that measure and spatially map the distribution of transcriptome, proteome or other biomolecules in a tissue.
+Spatial biology is a more general term that encompasses the science and techniques, but often spatial biology and spatial omics are used interchangeably.

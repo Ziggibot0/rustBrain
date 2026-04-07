@@ -1,0 +1,43 @@
+As it is derived from the action principle, GVT respects conservation laws; In the weak-field approximation of the spherically symmetric, static solution, GVT reproduces the MOND acceleration formula; It can accommodate gravitational lensing.
+It is in total agreement with the Einstein-Hilbert action in the strong and Newtonian gravities.
+Its dynamical degrees of freedom are:
+{\displaystyle B_{\mu },{\widetilde {B}}_{\mu }}
+{\displaystyle g_{\mu \nu }}
+Details The physical geometry, as seen by particles, represents the Finsler geometry-Randers type:
+This implies that the orbit of a particle with mass
+can be derived from the following effective action:
+The geometrical quantities are Riemannian.
+GVT, thus, is a bi-geometric gravity.
+Action The metric's action coincides to that of the Einstein-Hilbert gravity:
+is the Ricci scalar constructed out from the metric.
+The action of the gauge fields follow:
+where L has the following MOND asymptotic behaviors
+{\displaystyle \kappa,{\widetilde {\kappa }}}
+represent the coupling constants of the theory while
+{\displaystyle \ell,{\widetilde {\ell }}}
+are the parameters of the theory and
+{\displaystyle \ell <{\widetilde {\ell }}.}
+Coupling to the matter Metric couples to the energy-momentum tensor.
+The matter current is the source field of both gauge fields.
+The matter current is
+{\displaystyle J^{\mu }=\rho u^{\mu }}
+{\displaystyle \rho }
+{\displaystyle u^{\mu }}
+represents the four velocity.
+Regimes of the GVT theory GVT accommodates the Newtonian and MOND regime of gravity; but it admits the post-MONDian regime.
+Strong and Newtonian regimes The strong and Newtonian regime of the theory is defined to be where holds:
+The consistency between the gravitoelectromagnetism approximation to the GVT theory and that predicted and measured by the Einstein-Hilbert gravity demands that
+κ {\displaystyle \kappa +{\widetilde {\kappa }}=0}
+So the theory coincides to the Einstein-Hilbert gravity in its Newtonian and strong regimes.
+MOND regime The MOND regime of the theory is defined to be
+So the action for the
+{\displaystyle B_{\mu }}
+field becomes aquadratic.
+For the static mass distribution, the theory then converts to the AQUAL model of gravity with the critical acceleration of
+So the GVT theory is capable of reproducing the flat rotational velocity curves of galaxies.
+The current observations do not fix
+{\displaystyle \kappa }
+which is supposedly of order one.
+Post-MONDian regime The post-MONDian regime of the theory is defined where both of the actions of the
+{\displaystyle B_{\mu },{\widetilde {B}}_{\mu }}
+The MOND type behavior is suppressed in this regime due to the contribution of the second gauge field.
