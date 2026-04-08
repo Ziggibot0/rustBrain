@@ -389,6 +389,46 @@
     </div>
 
     <div class="dsep">
+      <div class="dsep-title">Physics Dynamics</div>
+      <div class="dg">
+        <span class="l">Branching ratio</span><span class="v" id="d-branching">-</span>
+        <span class="l">LTP / LTD</span><span class="v" id="d-ltp-ltd">-</span>
+        <span class="l">Prop energy</span><span class="v" id="d-prop-energy">-</span>
+        <span class="l">WTA / fired</span><span class="v" id="d-wta-ratio">-</span>
+        <span class="l">New edges</span><span class="v" id="d-new-edges">-</span>
+        <span class="l">Evictions</span><span class="v" id="d-evictions">-</span>
+      </div>
+    </div>
+
+    <div class="dsep">
+      <div class="dsep-title">Equilibrium State</div>
+      <div class="dg">
+        <span class="l">Threshold</span><span class="v" id="d-threshold">-</span>
+        <span class="l">LTP rate</span><span class="v" id="d-ltp-rate">-</span>
+        <span class="l">LTD rate</span><span class="v" id="d-ltd-rate">-</span>
+        <span class="l">Noise amp</span><span class="v" id="d-noise">-</span>
+        <span class="l">Input str</span><span class="v" id="d-input-str">-</span>
+      </div>
+    </div>
+
+    <div class="dsep">
+      <div class="dsep-title">Sleep Pressure</div>
+      <div class="progress" style="height:16px;">
+        <div class="progress-fill" id="sleep-bar" style="width:0%;background:linear-gradient(90deg,#2a3a5a,#5a3a8a);"></div>
+        <div class="progress-label" id="sleep-label" style="font-size:10px;">0.0 / 50</div>
+      </div>
+    </div>
+
+    <div class="dsep">
+      <div class="dsep-title">Soma Distribution</div>
+      <div class="dg">
+        <span class="l">Mean (active)</span><span class="v" id="d-soma-mean">-</span>
+        <span class="l">P90</span><span class="v" id="d-soma-p90">-</span>
+        <span class="l">Min / Max</span><span class="v" id="d-soma-range">-</span>
+      </div>
+    </div>
+
+    <div class="dsep">
       <div class="dsep-title">Top Active Nodes</div>
       <div class="top-nodes" id="d-top-nodes"></div>
     </div>
@@ -1145,6 +1185,18 @@ function drawMel(mel) {
 
 setInterval(pollSensory, 500);
 
+// ── Fetch config on load ─────────────────────────────────────────────
+let spThresh = 50; // default SLEEP_PRESSURE_THRESHOLD
+(async () => {
+  try {
+    const r = await fetch(API+'/api/config');
+    if (r.ok) {
+      const cfg = await r.json();
+      spThresh = cfg.sleep_pressure_threshold || 50;
+    }
+  } catch(e) {}
+})();
+
 // ── Poll diagnostics ─────────────────────────────────────────────────
 setInterval(async () => {
   try {
@@ -1191,6 +1243,41 @@ setInterval(async () => {
     setD('d-dead', fmt(d.dead_count), d.dead_count>d.node_count*0.5?'b':'');
     setD('d-inhibitory', fmt(d.inhibitory_count));
 
+    // Physics Dynamics (from window stats — now flattened into diag)
+    const fired = d.fired || 0;
+    const wakeups = d.wakeups || 0;
+    const branching = fired > 0 ? (wakeups / fired) : 0;
+    setD('d-branching', fmtF(branching, 2), branching > 1.5 ? 'w' : branching > 0.7 ? 'g' : 'b');
+    const ltpE = d.ltp_events || 0;
+    const ltdE = d.ltd_events || 0;
+    const ltpFrac = (ltpE + ltdE) > 0 ? ltpE / (ltpE + ltdE) : 0.5;
+    setD('d-ltp-ltd', fmt(ltpE)+' / '+fmt(ltdE), ltpFrac > 0.9 ? 'w' : ltpFrac < 0.1 ? 'w' : 'g');
+    setD('d-prop-energy', fmtF(d.propagation_energy || 0, 1));
+    const wtaRatio = fired > 0 ? ((d.wta_suppressions||0) / fired) : 0;
+    setD('d-wta-ratio', fmtF(wtaRatio, 2), wtaRatio > 5 ? 'w' : wtaRatio > 0.1 ? 'g' : '');
+    setD('d-new-edges', fmt(d.new_edges || 0));
+    setD('d-evictions', fmt(d.evictions || 0));
+
+    // Equilibrium State
+    setD('d-threshold', fmtF(d.threshold_floor || 0, 3));
+    setD('d-ltp-rate', fmtF(d.ltp_rate || 0, 4));
+    setD('d-ltd-rate', fmtF(d.ltd_rate || 0, 4));
+    setD('d-noise', fmtF(d.noise_amp || 0, 4));
+    setD('d-input-str', fmtF(d.input_strength || 0, 2));
+
+    // Sleep Pressure
+    const sp = d.sleep_pressure || 0;
+    const spPct = Math.min(100, sp / spThresh * 100);
+    const spBar = document.getElementById('sleep-bar');
+    const spLabel = document.getElementById('sleep-label');
+    if (spBar) spBar.style.width = spPct.toFixed(0) + '%';
+    if (spLabel) spLabel.textContent = fmtF(sp, 1) + ' / ' + spThresh;
+
+    // Soma Distribution
+    setD('d-soma-mean', fmtF(d.soma_mean_active || 0, 3));
+    setD('d-soma-p90', fmtF(d.soma_p90 || 0, 3));
+    setD('d-soma-range', fmtF(d.soma_min || 0, 2) + ' / ' + fmtF(d.soma_max || 0, 2));
+
     // Top active
     const tn = document.getElementById('d-top-nodes');
     if (d.top_active && d.top_active.length>0) {
@@ -1208,15 +1295,42 @@ async function copySnapshot() {
     const r=await fetch(API+'/api/diag'); if(!r.ok){status.textContent='Failed';return;}
     const d=await r.json();
     const ctx=await fetch(API+'/think'); const thought=await ctx.text();
+    const f2 = (v,n) => fmtF(v||0, n||3);
+    const br = (d.fired||1) > 0 ? ((d.wakeups||0)/(d.fired||1)) : 0;
+    const ltpE2 = d.ltp_events||0, ltdE2 = d.ltd_events||0;
+    const ltpFrac2 = (ltpE2+ltdE2)>0 ? (ltpE2/(ltpE2+ltdE2)) : 0.5;
     const lines=[
-      '=== CadenGraph v6 Snapshot ===','',
+      '=== CadenGraph Snapshot ===','',
       'Tick: '+fmt(d.tick)+'  Nodes: '+fmt(d.node_count)+'  Active: '+fmt(d.active_count)+'  Queue: '+fmt(d.queue_depth)+'  State: '+(d.sleeping?'SLEEPING':'Awake'),
-      'DA='+fmtF(d.dopamine,3)+' ACh='+fmtF(d.acetylcholine,3)+' NE='+fmtF(d.norepinephrine,3)+' 5HT='+fmtF(d.serotonin,3),
+      '',
+      '-- Neuromodulators --',
+      'DA='+f2(d.dopamine)+' ACh='+f2(d.acetylcholine)+' NE='+f2(d.norepinephrine)+' 5HT='+f2(d.serotonin),
+      '',
+      '-- Learning --',
       'Sentences: '+fmt(d.sentences_ingested)+' Words: '+fmt(d.words_ingested)+' Unique: '+fmt(d.unique_words),
-      'Firing: '+fmtF(d.firing_rate*100,1)+'% Edges: '+fmt(d.total_edges)+' Avg/node: '+fmtF(d.mean_edge_count,1)+' AvgW: '+fmtF(d.mean_weight,4),
+      '',
+      '-- Network --',
+      'Firing: '+fmtF(d.firing_rate*100,1)+'%  Edges: '+fmt(d.total_edges)+' Avg/node: '+f2(d.mean_edge_count,1)+' AvgW: '+f2(d.mean_weight,4),
       'Orphans: '+fmt(d.orphan_count)+' Dead: '+fmt(d.dead_count)+' Inhibitory: '+fmt(d.inhibitory_count),
-      '','Top: '+(d.top_active||[]).map(a=>a[0]+'('+fmtF(a[1],2)+')').join(', '),
-      'Thought: '+(thought.trim()||'(none)'),
+      '',
+      '-- Physics Dynamics (per window) --',
+      'Branching: '+f2(br,2)+' LTP/LTD: '+fmt(ltpE2)+'/'+fmt(ltdE2)+' ('+fmtF(ltpFrac2*100,0)+'% LTP)',
+      'Prop energy: '+f2(d.propagation_energy,1)+' WTA/fired: '+f2((d.wta_suppressions||0)/(d.fired||1),2),
+      'New edges: '+fmt(d.new_edges||0)+' Evictions: '+fmt(d.evictions||0)+' Wakeups: '+fmt(d.wakeups||0),
+      '',
+      '-- Equilibrium --',
+      'Threshold: '+f2(d.threshold_floor)+' LTP rate: '+f2(d.ltp_rate,4)+' LTD rate: '+f2(d.ltd_rate,4),
+      'Noise: '+f2(d.noise_amp,4)+' Input str: '+f2(d.input_strength,2),
+      'Sleep pressure: '+f2(d.sleep_pressure,1)+'/50',
+      '',
+      '-- Soma (active) --',
+      'Mean: '+f2(d.soma_mean_active)+' P90: '+f2(d.soma_p90)+' Range: '+f2(d.soma_min,2)+'..'+f2(d.soma_max,2),
+      '',
+      '-- Top Active --',
+      (d.top_active||[]).map(a=>a[0]+' ('+fmtF(a[1],2)+')').join(', '),
+      '',
+      '-- Thought --',
+      thought.trim()||'(none)',
       '','=== End ==='
     ];
     await navigator.clipboard.writeText(lines.join('\n'));

@@ -49,8 +49,15 @@ pub(crate) struct DiagSnapshot {
     pub(crate) sleep_pressure: f32,
 
     // ── Per-window tick stats (accumulated over LOG_INTERVAL) ────────
-    #[serde(skip)]
+    #[serde(flatten)]
     pub(crate) window: WindowStats,
+
+    // ── Equilibrium-derived parameters (what the PID controllers converged to) ─
+    pub(crate) threshold_floor: f32,
+    pub(crate) ltp_rate: f32,
+    pub(crate) ltd_rate: f32,
+    pub(crate) noise_amp: f32,
+    pub(crate) input_strength: f32,
 
     // ── Soma distribution of active neurons ─────────────────────────
     pub(crate) soma_min: f32,
@@ -138,6 +145,14 @@ pub(crate) struct LogEntry {
     pub(crate) soma_p90: f32,
     pub(crate) soma_mean_active: f32,
 
+    // ── Equilibrium-derived parameters ──────────────────────────────
+    pub(crate) threshold_floor: f32,
+    pub(crate) ltp_rate: f32,
+    pub(crate) ltd_rate: f32,
+    pub(crate) noise_amp: f32,
+    pub(crate) input_strength: f32,
+    pub(crate) sleeping: bool,
+
     // ── Event-specific payload ──────────────────────────────────────
     /// Extra data for events (e.g., sleep reason, neurogenesis count)
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -204,6 +219,27 @@ impl DiagLogger {
         }
     }
 
+    /// Write a compact per-tick line. Buffered — no flush (fast).
+    pub(crate) fn write_tick(&mut self, tick: u32, ts: &crate::types::TickStats, active: usize) {
+        use std::io::Write;
+        let _ = writeln!(self.writer,
+            r#"{{"e":"tick","t":{},"f":{},"p":{},"pe":{:.2},"ltp":{},"ltd":{},"ne":{},"wta":{},"ev":{},"wu":{},"a":{}}}"#,
+            tick, ts.fired, ts.propagation_events, ts.propagation_energy,
+            ts.ltp_events, ts.ltd_events, ts.new_edges,
+            ts.wta_suppressions, ts.evictions, ts.wakeups, active);
+    }
+
+    /// Write a one-off event line. Flushed immediately.
+    pub(crate) fn write_event(&mut self, tick: u32, event: &str, detail: &str) {
+        use std::io::Write;
+        // Escape quotes in detail for valid JSON
+        let safe = detail.replace('\\', "\\\\").replace('"', "\\\"");
+        let _ = writeln!(self.writer,
+            r#"{{"e":"{}","t":{},"d":"{}"}}"#,
+            event, tick, safe);
+        let _ = self.writer.flush();
+    }
+
     pub(crate) fn entry_from_diag(diag: &DiagSnapshot, event: &str, detail: Option<String>) -> LogEntry {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
@@ -262,6 +298,12 @@ impl DiagLogger {
             soma_max: diag.soma_max,
             soma_p90: diag.soma_p90,
             soma_mean_active: diag.soma_mean_active,
+            threshold_floor: diag.threshold_floor,
+            ltp_rate: diag.ltp_rate,
+            ltd_rate: diag.ltd_rate,
+            noise_amp: diag.noise_amp,
+            input_strength: diag.input_strength,
+            sleeping: diag.sleeping,
             detail,
         }
     }

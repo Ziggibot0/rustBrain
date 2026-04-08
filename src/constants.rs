@@ -30,6 +30,7 @@ pub(crate) const EDGE_HEADER_SIZE: usize = 32;
 // proportionally to threshold (they're ratios, not absolutes).
 pub(crate) const TARGET_FIRING_RATE: f32 = 0.07; // desired fraction of neurons firing (5-10% is cortical sparse coding)
 pub(crate) const NOISE_FRACTION: f32     = 0.08; // noise_amp = threshold_floor * this (stochastic exploration relative to threshold)
+pub(crate) const MIN_NOISE_AMP: f32      = 0.015; // minimum noise floor — cortex ALWAYS has intrinsic channel noise, prevents brain death when idle
 pub(crate) const INPUT_RATIO: f32        = 4.8;  // input_strength = threshold_floor * this (~4-5x threshold guarantees reliable activation)
 
 // STDP: the LTP/LTD ratio is the real biological parameter (BCM theory).
@@ -98,6 +99,12 @@ pub(crate) const PREDICT_THRESHOLD: f32 = 0.2; // min dendrite for dopamine pred
 pub(crate) const FIRE_BUMP: u32 = 10;          // fire_count increment on spike
 pub(crate) const HOMEO_SCALE: f32 = 0.003;     // activity compression rate
 pub(crate) const AHP_TAU: f32 = 0.003;         // after-hyperpolarization conductance
+pub(crate) const INHIBITORY_THRESHOLD_RATIO: f32 = 0.8; // PV+/SST+ interneurons fire at ~80% of pyramidal threshold (Nav1.1 + higher input resistance)
+
+// ── Edge initialization ──────────────────────────────────────────────
+// Phase 3a: Single initial weight for all edges — STDP will differentiate
+// excitatory/inhibitory and hierarchical/sequential based on co-firing.
+pub(crate) const INITIAL_WEIGHT: f32 = 0.12;   // starting weight for all new edges
                                      // (Ca²⁺-dependent K⁺ channels)
 pub(crate) const E_K: f32 = -1.0;              // K⁺ reversal potential (Nernst)
                                      // AHP current → 0 as soma → E_K
@@ -143,6 +150,11 @@ pub(crate) const REENTRANT_TOP_K: usize = 5;    // deeper thinking: more concept
 // Threshold_floor is now adaptive — the equilibrium updater adjusts it
 // to maintain target_firing_rate. This constant is just the seed value.
 pub(crate) const THRESHOLD_FLOOR: f32 = 0.25;
+
+// Mean edge count — also adaptive. The equilibrium updater computes the
+// actual network connectivity and stores it here. Used to normalize
+// per-neuron threshold scaling (replacing the hardcoded "16 edges" assumption).
+pub(crate) const MEAN_EC: f32 = 16.0;
 
 // (Thalamic gating constants removed — energy conservation naturally
 // limits activation spread regardless of how many nodes are active.

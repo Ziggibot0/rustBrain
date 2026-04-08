@@ -15,6 +15,10 @@ path = "src/bin/brain_diag.rs"
 name = "brain_analytics"
 path = "src/bin/brain_analytics.rs"
 
+[[bin]]
+name = "brain_report"
+path = "src/bin/brain_report.rs"
+
 [dependencies]
 axum = { version = "0.7", features = ["multipart"] }
 tokio = { version = "1", features = ["full"] }

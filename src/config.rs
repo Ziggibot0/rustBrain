@@ -37,6 +37,7 @@ pub(crate) struct BrainConfig {
     // ── Firing & Threshold ──────────────────────────────────────────
     pub(crate) refractory_ticks:       AtomicU32,
     pub(crate) threshold_floor:        AtomicU32,
+    pub(crate) mean_ec:                AtomicU32,
     pub(crate) fire_bump:              AtomicU32,
     pub(crate) homeo_scale:            AtomicU32,
     pub(crate) noise_amp:              AtomicU32,
@@ -49,6 +50,7 @@ pub(crate) struct BrainConfig {
     pub(crate) weight_cap:             AtomicU32,
     pub(crate) embed_drift:            AtomicU32,
     pub(crate) sim_threshold:          AtomicU32,
+    pub(crate) initial_weight:         AtomicU32,
 
     // ── E/I Balance ─────────────────────────────────────────────────
     pub(crate) inhibitory_ratio:       AtomicU32,
@@ -159,6 +161,7 @@ impl BrainConfig {
             dendrite_leak:          AtomicU32::new(DENDRITE_LEAK.to_bits()),
             refractory_ticks:       AtomicU32::new(REFRACTORY_TICKS as u32),
             threshold_floor:        AtomicU32::new(THRESHOLD_FLOOR.to_bits()),
+            mean_ec:                AtomicU32::new(MEAN_EC.to_bits()),
             fire_bump:              AtomicU32::new(FIRE_BUMP),
             homeo_scale:            AtomicU32::new(HOMEO_SCALE.to_bits()),
             noise_amp:              AtomicU32::new(NOISE_AMP.to_bits()),
@@ -169,6 +172,7 @@ impl BrainConfig {
             weight_cap:             AtomicU32::new(WEIGHT_CAP.to_bits()),
             embed_drift:            AtomicU32::new(EMBED_DRIFT.to_bits()),
             sim_threshold:          AtomicU32::new(SIM_THRESHOLD.to_bits()),
+            initial_weight:         AtomicU32::new(INITIAL_WEIGHT.to_bits()),
             inhibitory_ratio:       AtomicU32::new(INHIBITORY_RATIO.to_bits()),
             predict_bonus:          AtomicU32::new(PREDICT_BONUS.to_bits()),
             predict_threshold:      AtomicU32::new(PREDICT_THRESHOLD.to_bits()),
@@ -332,7 +336,7 @@ impl BrainConfig {
             "sleep_pressure_per_ltp"   => &self.sleep_pressure_per_ltp,
             "sleep_pressure_per_edge"  => &self.sleep_pressure_per_edge,
             "sleep_arena_frac"     => &self.sleep_arena_frac,
-            "sleep_shy_scale"      => &self.sleep_shy_scale,
+
             "sleep_prune_threshold"=> &self.sleep_prune_threshold,
             "speak_decay"          => &self.speak_decay,
             "speak_temp"           => &self.speak_temp,
@@ -461,7 +465,7 @@ impl BrainConfig {
             ParamMeta { name: "sleep_replay_debt", value: self.sleep_replay_debt.load(Ordering::Relaxed) as f64, default: SLEEP_REPLAY_DEBT as f64, min: 100.0, max: 10000.0, step: 100.0, category: "Sleep", description: "Unconsolidated replay sequences before sleep.", kind: "usize", derived: false },
             ParamMeta { name: "sleep_quiet_ticks", value: self.sleep_quiet_ticks.load(Ordering::Relaxed) as f64, default: SLEEP_QUIET_TICKS as f64, min: 100.0, max: 10000.0, step: 100.0, category: "Sleep", description: "Quiet period required before sleeping.", kind: "u32", derived: false },
             ParamMeta { name: "sleep_cooldown_ticks", value: self.sleep_cooldown_ticks.load(Ordering::Relaxed) as f64, default: SLEEP_COOLDOWN_TICKS as f64, min: 1000.0, max: 50000.0, step: 1000.0, category: "Sleep", description: "Minimum ticks between sleep cycles.", kind: "u32", derived: false },
-            ParamMeta { name: "sleep_shy_scale", value: af32_load(&self.sleep_shy_scale) as f64, default: SLEEP_SHY_SCALE as f64, min: 0.0, max: 1.0, step: 0.005, category: "Derived (auto)", description: "[AUTO] SHY scale = target_mean_weight / current_mean_weight (capped at 1.0).", kind: "f32", derived: true },
+
             ParamMeta { name: "sleep_prune_threshold", value: af32_load(&self.sleep_prune_threshold) as f64, default: SLEEP_PRUNE_THRESHOLD as f64, min: 0.0, max: 0.05, step: 0.001, category: "Derived (auto)", description: "[AUTO] = target_mean_weight × 0.04. Edges below 4% of target are noise.", kind: "f32", derived: true },
             ParamMeta { name: "sleep_down_state_ticks", value: self.sleep_down_state_ticks.load(Ordering::Relaxed) as f64, default: SLEEP_DOWN_STATE_TICKS as f64, min: 1.0, max: 50.0, step: 1.0, category: "Sleep", description: "NREM down-state ticks between replays.", kind: "u32", derived: false },
             ParamMeta { name: "sleep_up_state_ticks", value: self.sleep_up_state_ticks.load(Ordering::Relaxed) as f64, default: SLEEP_UP_STATE_TICKS as f64, min: 1.0, max: 50.0, step: 1.0, category: "Sleep", description: "NREM up-state ticks per replay sequence.", kind: "u32", derived: false },
@@ -512,15 +516,15 @@ macro_rules! cfg_getters_bool {
 impl BrainConfig {
     cfg_getters_f32!(
         soma_leak_trigram, soma_leak_episode, soma_leak_abstraction, soma_leak_word,
-        dendrite_leak, threshold_floor, homeo_scale, noise_amp, input_strength,
-        ltp_rate, ltd_rate, weight_cap, embed_drift, sim_threshold,
+        dendrite_leak, threshold_floor, mean_ec, homeo_scale, noise_amp, input_strength,
+        ltp_rate, ltd_rate, weight_cap, embed_drift, sim_threshold, initial_weight,
         inhibitory_ratio, predict_bonus, predict_threshold,
         stp_depression_scale, wta_inhibition,
         ne_decay, da_decay, mismatch_ach_rate,
         reverb_boost, reentrant_strength, active_epsilon, ahp_tau, spontaneous_rate,
         neurogenesis_cofire_frac, abstraction_soma_w, abstraction_dend_w,
         sleep_pressure_threshold, sleep_pressure_per_ltp, sleep_pressure_per_edge,
-        sleep_arena_frac, sleep_shy_scale, sleep_prune_threshold,
+        sleep_arena_frac, sleep_prune_threshold,
         speak_decay, speak_temp,
         efference_atten, efference_dend, speech_suppress_init, speech_suppress_decay,
         target_firing_rate, noise_fraction, input_ratio,
