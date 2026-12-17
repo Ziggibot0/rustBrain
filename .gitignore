@@ -6,3 +6,4 @@ brain_3c_failed.bin
 edges_3c_failed.bin
 logs/*.jsonl
 Cargo.lock
+minimal_emergence/target/
