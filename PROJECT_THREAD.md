@@ -35,11 +35,10 @@
   (Kempter/Gerstner/van Hemmen). No teaching signal exists anywhere in the loop.
 
 ## Next actions
-1. [ ] Sean: decide repo visibility — private-now-then-public, or public immediately (dated
-   commits = priority stamp). Then `gh repo create` + push. (T0)
-   NOTE: old history (be658cd..65ad9d6) contains a 4GB edges.bin blob — GitHub rejects >100MB
-   files even in history. At push time: either orphan-branch a single clean commit (keeps master
-   history local) or `git filter-repo` the blob out. Decide with the visibility call.
+1. [x] DONE 2026-12-17: repo is PUBLIC at https://github.com/Ziggibot0/rustBrain — full dated
+   history pushed (April 6–7 original commits, dates preserved; 4GB blob filtered out of
+   history via commit-tree rebuild — filter-branch fails under MSYS git). Old blob-history
+   kept locally as branch `master-orig-bak`. Anonymous API check: 200. (T0 complete)
 2. [ ] T1.1 — spectral radius cap: hard-cap per-column recurrent spectral radius < 1 in
    physics.rs edge propagation; make branching ratio m > 1 unreachable by construction.
    Test: branching-ratio estimator stays ≈ 1 under burst injection.
