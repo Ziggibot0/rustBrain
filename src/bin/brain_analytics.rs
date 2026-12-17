@@ -17,12 +17,15 @@
 //!   cargo run --release --bin brain_analytics -- <file> # specific log
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::{fs, io::BufRead, path::PathBuf};
 
 // ═══════════════════════════════════════════════════════════════════════
 //  Data types mirroring the logger's LogEntry
 // ═══════════════════════════════════════════════════════════════════════
 
+// Mirrors the on-disk log schema; not every field is used by every report.
+#[allow(dead_code)]
 #[derive(Deserialize, Clone, Debug)]
 struct LogEntry {
     ts: String,
@@ -47,12 +50,70 @@ struct LogEntry {
     norepinephrine: f32,
     serotonin: f32,
     sleep_pressure: f32,
+    #[serde(default)]
+    active_set_hash: u64,
+    #[serde(default)]
+    active_set_recurrence: u32,
+    #[serde(default)]
+    embedding_drift_mean: f32,
     orphan_count: usize,
     dead_count: usize,
     sentences_ingested: u64,
     words_ingested: u64,
     unique_words: usize,
     queue_depth: usize,
+    #[serde(default)]
+    ltp_events: u64,
+    #[serde(default)]
+    ltd_events: u64,
+    #[serde(default)]
+    new_edges_created: u64,
+    #[serde(default)]
+    propagation_events: u64,
+    #[serde(default)]
+    propagation_energy: f64,
+    #[serde(default)]
+    wta_suppressions: u64,
+    #[serde(default)]
+    evictions: u64,
+    #[serde(default)]
+    wakeups: u64,
+    #[serde(default)]
+    max_active: usize,
+    #[serde(default)]
+    min_active: usize,
+    #[serde(default)]
+    soma_min: f32,
+    #[serde(default)]
+    soma_max: f32,
+    #[serde(default)]
+    soma_p90: f32,
+    #[serde(default)]
+    soma_mean_active: f32,
+    #[serde(default)]
+    threshold_floor: f32,
+    #[serde(default)]
+    ltp_rate: f32,
+    #[serde(default)]
+    ltd_rate: f32,
+    #[serde(default)]
+    noise_amp: f32,
+    #[serde(default)]
+    input_strength: f32,
+    #[serde(default)]
+    sleeping: bool,
+    #[serde(default)]
+    replay_candidates: u32,
+    #[serde(default)]
+    replay_replayed: u32,
+    #[serde(default)]
+    replay_overlap: f32,
+    #[serde(default)]
+    replay_novelty: f32,
+    #[serde(default)]
+    replay_diversity: f32,
+    #[serde(default)]
+    replay_plasticity_delta: f32,
     detail: Option<String>,
 }
 
@@ -98,6 +159,9 @@ struct HealthReport {
 
     // ── Criticality index (edge of chaos) ───────────────────────────
     criticality: CriticalityReport,
+
+    // ── Emergence telemetry ─────────────────────────────────────────
+    emergence: EmergenceReport,
 
     // ── Ingestion progress ──────────────────────────────────────────
     ingestion: IngestionReport,
@@ -188,6 +252,19 @@ struct CriticalityReport {
 }
 
 #[derive(Serialize, Clone, Debug)]
+struct EmergenceReport {
+    active_set_recurrence_mean: f32,
+    active_set_recurrence_max: u32,
+    embedding_drift_mean: f32,
+    replay_diversity_mean: f32,
+    replay_novelty_mean: f32,
+    replay_overlap_mean: f32,
+    replay_plasticity_delta_mean: f32,
+    replayed_sequences_mean: f32,
+    mean_sleep_recovery_ticks: f64,
+}
+
+#[derive(Serialize, Clone, Debug)]
 enum CriticalityRegime {
     Subcritical,  // branching < 0.95 — activity dies out
     Critical,     // branching ~1.0 — edge of chaos (optimal)
@@ -231,6 +308,57 @@ fn find_latest_log() -> Option<PathBuf> {
     logs.pop()
 }
 
+fn is_full_log_entry(value: &Value) -> bool {
+    value.get("ts").is_some() && value.get("tick").is_some() && value.get("event").is_some()
+}
+
+fn normalize_nullable_fields(value: &mut Value) {
+    let Some(obj) = value.as_object_mut() else {
+        return;
+    };
+
+    for key in [
+        "firing_rate",
+        "mean_edge_count",
+        "mean_weight",
+        "ei_ratio",
+        "mean_membrane",
+        "mean_threshold",
+        "dopamine",
+        "acetylcholine",
+        "norepinephrine",
+        "serotonin",
+        "sleep_pressure",
+        "propagation_energy",
+        "soma_min",
+        "soma_max",
+        "soma_p90",
+        "soma_mean_active",
+        "threshold_floor",
+        "ltp_rate",
+        "ltd_rate",
+        "noise_amp",
+        "input_strength",
+    ] {
+        if matches!(obj.get(key), Some(Value::Null)) {
+            obj.insert(key.to_string(), Value::from(0.0));
+        }
+    }
+}
+
+fn parse_log_line(line: &str) -> Result<Option<LogEntry>, serde_json::Error> {
+    if !line.contains("\"ts\"") || !line.contains("\"event\"") {
+        return Ok(None);
+    }
+
+    let mut value: Value = serde_json::from_str(line)?;
+    if !is_full_log_entry(&value) {
+        return Ok(None);
+    }
+    normalize_nullable_fields(&mut value);
+    serde_json::from_value(value).map(Some)
+}
+
 fn parse_log(path: &std::path::Path) -> Vec<LogEntry> {
     let file = fs::File::open(path).expect("cannot open log file");
     let reader = std::io::BufReader::new(file);
@@ -243,12 +371,51 @@ fn parse_log(path: &std::path::Path) -> Vec<LogEntry> {
         if line.trim().is_empty() {
             continue;
         }
-        match serde_json::from_str::<LogEntry>(&line) {
-            Ok(entry) => entries.push(entry),
+        match parse_log_line(&line) {
+            Ok(Some(entry)) => entries.push(entry),
+            Ok(None) => {}
             Err(e) => eprintln!("[warn] skipping malformed line: {e}"),
         }
     }
     entries
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_log_path(name: &str) -> PathBuf {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        std::env::temp_dir().join(format!("brain_analytics_{name}_{unique}.jsonl"))
+    }
+
+    #[test]
+    fn parse_log_skips_compact_lines_and_accepts_nullable_snapshot_fields() {
+        let path = temp_log_path("mixed_schema");
+        let mut file = fs::File::create(&path).unwrap();
+
+        writeln!(file, r#"{{"ts":"2026-04-09T23:56:05Z","tick":0,"event":"boot","node_count":0,"active_count":0,"fired_count":0,"firing_rate":0.0,"refractory_count":0,"total_edges":0,"edge_arena_used":0,"mean_edge_count":0.0,"mean_weight":0.0,"positive_edges":0,"negative_edges":0,"ei_ratio":0.0,"mean_membrane":0.0,"mean_threshold":0.0,"dopamine":0.0,"acetylcholine":0.0,"norepinephrine":0.0,"serotonin":0.0,"sleep_pressure":0.0,"orphan_count":0,"dead_count":0,"sentences_ingested":0,"words_ingested":0,"unique_words":0,"queue_depth":0,"detail":"fresh=true"}}"#).unwrap();
+        writeln!(file, r#"{{"e":"tick","t":1,"f":0,"p":0,"pe":0.0,"ltp":0,"ltd":0,"ne":0,"wta":0,"ev":0,"wu":0,"a":0}}"#).unwrap();
+        writeln!(file, r#"{{"ts":"2026-04-09T23:56:06Z","tick":100,"event":"sample","node_count":10,"active_count":0,"fired_count":1,"firing_rate":0.1,"refractory_count":0,"total_edges":20,"edge_arena_used":20,"mean_edge_count":2.0,"mean_weight":null,"positive_edges":20,"negative_edges":0,"ei_ratio":4.0,"mean_membrane":null,"mean_threshold":0.02,"dopamine":0.1,"acetylcholine":0.01,"norepinephrine":0.2,"serotonin":0.3,"sleep_pressure":1.0,"orphan_count":0,"dead_count":0,"sentences_ingested":1,"words_ingested":2,"unique_words":3,"queue_depth":0,"ltp_events":4,"ltd_events":5,"new_edges_created":6,"propagation_events":7,"propagation_energy":null,"wta_suppressions":8,"evictions":9,"wakeups":10,"max_active":11,"min_active":0,"soma_min":0.0,"soma_max":0.5,"soma_p90":0.4,"soma_mean_active":0.3,"threshold_floor":0.01,"ltp_rate":null,"ltd_rate":null,"noise_amp":0.015,"input_strength":0.05,"sleeping":false}}"#).unwrap();
+        drop(file);
+
+        let entries = parse_log(&path);
+        let _ = fs::remove_file(&path);
+
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].event, "boot");
+        assert_eq!(entries[1].event, "sample");
+        assert_eq!(entries[1].mean_weight, 0.0);
+        assert_eq!(entries[1].mean_membrane, 0.0);
+        assert_eq!(entries[1].propagation_energy, 0.0);
+        assert_eq!(entries[1].ltp_rate, 0.0);
+        assert_eq!(entries[1].ltd_rate, 0.0);
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -454,10 +621,12 @@ fn analyze(entries: &[LogEntry], log_path: &str) -> HealthReport {
     // ── Criticality (branching ratio & Fano factor) ─────────────────
     // Branching ratio: successive ratio of fired neurons
     let fired: Vec<f32> = all.iter().map(|e| e.fired_count as f32).collect();
-    let mut branch_ratios = Vec::new();
-    for w in fired.windows(2) {
-        if w[0] > 0.0 {
-            branch_ratios.push(w[1] / w[0]);
+    let mut branch_ratios = Vec::with_capacity(all.len());
+    for i in 0..fired.len() {
+        if i == 0 || fired[i - 1] <= 0.0 {
+            branch_ratios.push(1.0);
+        } else {
+            branch_ratios.push(fired[i] / fired[i - 1]);
         }
     }
     let branching_ratio = if !branch_ratios.is_empty() {
@@ -482,6 +651,79 @@ fn analyze(entries: &[LogEntry], log_path: &str) -> HealthReport {
     };
 
     let criticality = CriticalityReport { branching_ratio, fano_factor, regime };
+
+    // ── Emergence telemetry ────────────────────────────────────────
+    let recurrence_entries: Vec<&LogEntry> = all.iter().copied()
+        .filter(|e| e.active_count > 0 && e.active_set_hash != 0)
+        .collect();
+    let recurrence_mean = if !recurrence_entries.is_empty() {
+        recurrence_entries.iter().map(|e| e.active_set_recurrence as f32).sum::<f32>() / recurrence_entries.len() as f32
+    } else {
+        0.0
+    };
+    let recurrence_max = recurrence_entries.iter().map(|e| e.active_set_recurrence).max().unwrap_or(0);
+    let drift_entries: Vec<&LogEntry> = all.iter().copied()
+        .filter(|e| e.embedding_drift_mean.is_finite() && e.embedding_drift_mean > 0.0)
+        .collect();
+    let embedding_drift_mean = if !drift_entries.is_empty() {
+        drift_entries.iter().map(|e| e.embedding_drift_mean).sum::<f32>() / drift_entries.len() as f32
+    } else {
+        0.0
+    };
+    let replay_end_events: Vec<&LogEntry> = sleep_ends.iter()
+        .copied()
+        .filter(|e| e.replay_replayed > 0 || e.replay_candidates > 0)
+        .collect();
+    let replay_diversity_mean = if !replay_end_events.is_empty() {
+        replay_end_events.iter().map(|e| e.replay_diversity).sum::<f32>() / replay_end_events.len() as f32
+    } else {
+        0.0
+    };
+    let replay_novelty_mean = if !replay_end_events.is_empty() {
+        replay_end_events.iter().map(|e| e.replay_novelty).sum::<f32>() / replay_end_events.len() as f32
+    } else {
+        0.0
+    };
+    let replay_overlap_mean = if !replay_end_events.is_empty() {
+        replay_end_events.iter().map(|e| e.replay_overlap).sum::<f32>() / replay_end_events.len() as f32
+    } else {
+        0.0
+    };
+    let replay_plasticity_delta_mean = if !replay_end_events.is_empty() {
+        replay_end_events.iter().map(|e| e.replay_plasticity_delta.abs()).sum::<f32>() / replay_end_events.len() as f32
+    } else {
+        0.0
+    };
+    let replayed_sequences_mean = if !replay_end_events.is_empty() {
+        replay_end_events.iter().map(|e| e.replay_replayed as f32).sum::<f32>() / replay_end_events.len() as f32
+    } else {
+        0.0
+    };
+    let mut recovery_ticks = Vec::new();
+    for end in &sleep_ends {
+        if let Some((tick, _)) = all.iter().zip(branch_ratios.iter())
+            .find(|(entry, branching)| entry.tick > end.tick && (0.95..=1.05).contains(*branching))
+            .map(|(entry, branching)| (entry.tick, *branching))
+        {
+            recovery_ticks.push((tick - end.tick) as f64);
+        }
+    }
+    let mean_sleep_recovery_ticks = if recovery_ticks.is_empty() {
+        0.0
+    } else {
+        recovery_ticks.iter().sum::<f64>() / recovery_ticks.len() as f64
+    };
+    let emergence = EmergenceReport {
+        active_set_recurrence_mean: recurrence_mean,
+        active_set_recurrence_max: recurrence_max,
+        embedding_drift_mean,
+        replay_diversity_mean,
+        replay_novelty_mean,
+        replay_overlap_mean,
+        replay_plasticity_delta_mean,
+        replayed_sequences_mean,
+        mean_sleep_recovery_ticks,
+    };
 
     // ── Ingestion ───────────────────────────────────────────────────
     let last = all.last().unwrap();
@@ -530,6 +772,7 @@ fn analyze(entries: &[LogEntry], log_path: &str) -> HealthReport {
             death_rate,
         },
         criticality,
+        emergence,
         ingestion,
         overall_health,
     }
@@ -677,6 +920,9 @@ struct TimeSeriesData {
     node_count: Vec<usize>,
     dead_count: Vec<usize>,
     branching_ratio: Vec<f32>,
+    active_set_recurrence: Vec<f32>,
+    embedding_drift_mean: Vec<f32>,
+    criticality_distance: Vec<f32>,
 }
 
 fn build_time_series(entries: &[LogEntry]) -> TimeSeriesData {
@@ -701,6 +947,9 @@ fn build_time_series(entries: &[LogEntry]) -> TimeSeriesData {
             branching.push(ds[i].fired_count as f32 / ds[i - 1].fired_count as f32);
         }
     }
+    let criticality_distance: Vec<f32> = branching.iter()
+        .map(|value| (value - 1.0).abs())
+        .collect();
 
     TimeSeriesData {
         ticks: ds.iter().map(|e| e.tick).collect(),
@@ -715,6 +964,9 @@ fn build_time_series(entries: &[LogEntry]) -> TimeSeriesData {
         node_count: ds.iter().map(|e| e.node_count).collect(),
         dead_count: ds.iter().map(|e| e.dead_count).collect(),
         branching_ratio: branching,
+        active_set_recurrence: ds.iter().map(|e| e.active_set_recurrence as f32).collect(),
+        embedding_drift_mean: ds.iter().map(|e| e.embedding_drift_mean).collect(),
+        criticality_distance,
     }
 }
 
@@ -774,6 +1026,8 @@ fn print_summary(r: &HealthReport) {
     println!("  E/I Ratio:      {:.2} ± {:.2}", r.ei_ratio.mean, r.ei_ratio.std_dev);
     println!("  Branching:      {:.3}  (regime: {:?})", r.criticality.branching_ratio, r.criticality.regime);
     println!("  Fano Factor:    {:.3}", r.criticality.fano_factor);
+    println!("  Recurrence:     mean {:.2}, max {}", r.emergence.active_set_recurrence_mean, r.emergence.active_set_recurrence_max);
+    println!("  Embed Drift:    {:.5}", r.emergence.embedding_drift_mean);
     println!();
     println!("  Nodes:          {} → {} (Δ{:+})", r.node_growth.first, r.node_growth.latest, r.node_growth.net_change);
     println!("  Edges:          {} → {} (Δ{:+})", r.edge_growth.first, r.edge_growth.latest, r.edge_growth.net_change);
@@ -784,6 +1038,14 @@ fn print_summary(r: &HealthReport) {
     if r.sleep_cycles.total_sleep_starts > 0 {
         println!("  Sleep Duration: {:.0} ticks avg", r.sleep_cycles.mean_sleep_duration_ticks);
         println!("  Wake Duration:  {:.0} ticks avg", r.sleep_cycles.mean_wake_duration_ticks);
+        println!("  Recovery:       {:.0} ticks back to critical band", r.emergence.mean_sleep_recovery_ticks);
+        println!("  Replay:         diversity {:.2}, novelty {:.2}, overlap {:.2}, plasticity Δ {:.5}, replayed {:.1}",
+            r.emergence.replay_diversity_mean,
+            r.emergence.replay_novelty_mean,
+            r.emergence.replay_overlap_mean,
+            r.emergence.replay_plasticity_delta_mean,
+            r.emergence.replayed_sequences_mean,
+        );
     }
     println!();
     println!("  Words Ingested: {} ({} unique)", r.ingestion.words_total, r.ingestion.unique_words);
@@ -860,6 +1122,10 @@ fn dashboard_html(report: &HealthReport) -> String {
   <div class="stat"><div class="val">{sleeps}</div><div class="lbl">Sleep Cycles</div></div>
   <div class="stat"><div class="val">{words}</div><div class="lbl">Words Ingested</div></div>
   <div class="stat"><div class="val">{death:.1}%</div><div class="lbl">Death Rate</div></div>
+    <div class="stat"><div class="val">{recurrence:.2}</div><div class="lbl">Recurrence</div></div>
+    <div class="stat"><div class="val">{drift:.5}</div><div class="lbl">Embed Drift</div></div>
+    <div class="stat"><div class="val">{replay_novelty:.2}</div><div class="lbl">Replay Novelty</div></div>
+    <div class="stat"><div class="val">{recovery:.0}</div><div class="lbl">Sleep Recovery</div></div>
 </div>
 
 <div class="issues">
@@ -874,6 +1140,9 @@ fn dashboard_html(report: &HealthReport) -> String {
   <div class="card"><h2>Sleep Pressure</h2><canvas id="spChart"></canvas></div>
   <div class="card"><h2>Network Size</h2><canvas id="nsChart"></canvas></div>
   <div class="card"><h2>Branching Ratio</h2><canvas id="brChart"></canvas></div>
+    <div class="card"><h2>Active-Set Recurrence</h2><canvas id="recurChart"></canvas></div>
+    <div class="card"><h2>Embedding Drift</h2><canvas id="driftChart"></canvas></div>
+    <div class="card"><h2>Criticality Distance</h2><canvas id="cdChart"></canvas></div>
 </div>
 
 <script>
@@ -916,6 +1185,18 @@ fetch('/api/timeseries').then(r=>r.json()).then(d=>{{
     {{label:'Branching Ratio',data:d.branching_ratio,borderColor:'#facc15',borderWidth:1.5,pointRadius:0,fill:false}},
     {{label:'Critical',data:d.ticks.map(()=>1.0),borderColor:'#22c55e44',borderWidth:1,borderDash:[4,4],pointRadius:0,fill:false}},
   ],'Ratio');
+
+    mk('recurChart',[
+        {{label:'Recurrence',data:d.active_set_recurrence,borderColor:'#f97316',borderWidth:1.5,pointRadius:0,fill:false}},
+    ],'Count');
+
+    mk('driftChart',[
+        {{label:'Embed Drift',data:d.embedding_drift_mean,borderColor:'#22d3ee',borderWidth:1.5,pointRadius:0,fill:false}},
+    ],'Mean Drift');
+
+    mk('cdChart',[
+        {{label:'|BR-1|',data:d.criticality_distance,borderColor:'#fb7185',borderWidth:1.5,pointRadius:0,fill:false}},
+    ],'Distance');
 }});
 </script>
 </body>
@@ -931,6 +1212,10 @@ fetch('/api/timeseries').then(r=>r.json()).then(d=>{{
         sleeps = report.sleep_cycles.total_sleep_starts,
         words = report.ingestion.words_total,
         death = report.dead_neurons.death_rate * 100.0,
+        recurrence = report.emergence.active_set_recurrence_mean,
+        drift = report.emergence.embedding_drift_mean,
+        replay_novelty = report.emergence.replay_novelty_mean,
+        recovery = report.emergence.mean_sleep_recovery_ticks,
         issues_html = issues_html,
         recs_html = recs_html,
     )

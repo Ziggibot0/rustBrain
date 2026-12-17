@@ -1,0 +1,116 @@
+{
+  "name": "rustChat",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -64,
+        -32
+      ],
+      "id": "a11b220a-cc31-4aa8-a059-7183ba4cb8ea",
+      "name": "When chat message received",
+      "webhookId": "ec6480c1-74e4-4f2e-a1a7-af26eae56e82"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8080/input",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"text\":\"placeholder\",\"embedding\":placeholder}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        656,
+        -32
+      ],
+      "id": "6a01b19e-fcf9-49f2-a48f-e2afecd95db6",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "v7SpTAccQ77ea7Yq",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/v7SpTAccQ77ea7Yq",
+          "cachedResultName": "embedder"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chatInput": "={{ $json.chatInput }}"
+          },
+          "matchingColumns": [
+            "chatInput"
+          ],
+          "schema": [
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        144,
+        -32
+      ],
+      "id": "016d1ee8-4d20-4efa-9eaa-b766dde11dfe",
+      "name": "Call 'embedder'"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Call 'embedder'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'embedder'": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "d0c9c804-1cdb-42ab-aa0c-b6c9ccc256ad",
+  "meta": {
+    "instanceId": "2e7f1bf91c5686ea4b4342d6781170aa882019c9a2900f5571761946f3aca1fd"
+  },
+  "id": "Ml5nXXToYHTJf0hw",
+  "tags": []
+}

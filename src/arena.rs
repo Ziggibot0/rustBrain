@@ -174,6 +174,8 @@ impl Arena {
         if self.count >= NODE_CAP { return self.count - 1; }
         let idx = self.count;
         self.count += 1;
+        let mut pos = pos;
+        normalize_embedding(&mut pos);
         let region = embedding_to_region(&pos);
         let sign: i8 = if rand_f32() < cfg().inhibitory_ratio() { -1 } else { 1 };
 
@@ -207,11 +209,16 @@ impl Arena {
 // add_edge: finds or creates an edge from→to. If the node's arena block
 // is full, allocates a new 2× block and copies. No per-node ceiling.
 
-/// Returns `true` if a new edge was created, `false` if an existing edge was updated.
+/// Returns `true` if a new edge was created, `false` if an existing edge was found/updated.
+/// When `accumulate` is false and the edge already exists, the weight is left unchanged
+/// (structural wiring: ensure connectivity without inflating weights).
+/// When `accumulate` is true, the weight delta `w` is added to the existing weight
+/// (plasticity: STDP learning should modify synaptic strength).
 pub(crate) unsafe fn add_edge(
     node_ptr: *mut Node, node_count: usize,
     edges: &mut EdgeArena,
     from: usize, to: usize, w: f32, compartment: u8,
+    accumulate: bool,
 ) -> bool {
     if from == to || from >= node_count || to >= node_count { return false; }
     let n = &mut *node_ptr.add(from);
@@ -221,18 +228,20 @@ pub(crate) unsafe fn add_edge(
 
     let encoded = edge_encode(to, compartment);
 
-    // Check for existing edge (update weight in place)
+    // Check for existing edge
     for i in 0..ec {
         let e = &mut *ep.add(off + i);
         if edge_idx(e.target) == to {
-            e.weight = (e.weight + w).clamp(-cfg().weight_cap(), cfg().weight_cap());
+            if accumulate {
+                e.weight = saturate_weight(e.weight + w, cfg().weight_cap());
+            }
             return false; // compartment is permanent (axon pathfinding)
         }
     }
 
     // Room in current block?
     if ec < n.edge_cap as usize {
-        *ep.add(off + ec) = Edge { target: encoded, weight: w.clamp(-WEIGHT_CAP, WEIGHT_CAP) };
+        *ep.add(off + ec) = Edge { target: encoded, weight: saturate_weight(w, WEIGHT_CAP) };
         n.edge_count += 1;
         return true;
     }
@@ -249,7 +258,7 @@ pub(crate) unsafe fn add_edge(
             }
         }
         if w.abs() > (*ep.add(off + weakest)).weight.abs() {
-            *ep.add(off + weakest) = Edge { target: encoded, weight: w.clamp(-WEIGHT_CAP, WEIGHT_CAP) };
+            *ep.add(off + weakest) = Edge { target: encoded, weight: saturate_weight(w, WEIGHT_CAP) };
         }
         return false; // replacement, not creation
     }
@@ -263,7 +272,7 @@ pub(crate) unsafe fn add_edge(
     std::ptr::copy_nonoverlapping(ep.add(old_off), ep.add(new_off as usize), old_ec);
 
     // Append new edge
-    *ep.add(new_off as usize + old_ec) = Edge { target: encoded, weight: w.clamp(-WEIGHT_CAP, WEIGHT_CAP) };
+    *ep.add(new_off as usize + old_ec) = Edge { target: encoded, weight: saturate_weight(w, WEIGHT_CAP) };
 
     n.edge_offset = new_off;
     n.edge_cap = new_cap;
@@ -290,6 +299,7 @@ pub(crate) unsafe fn region_sample(
     let region = (*node_ptr.add(idx)).region as usize % REGION_COUNT;
     let column = &region_index[region];
     let samples = cfg().global_samples().min(node_count);
+    let base_weight = cfg().initial_weight();
     for _ in 0..samples {
         let c = if column.len() >= 8 {
             column[rand_usize(column.len())]
@@ -299,11 +309,10 @@ pub(crate) unsafe fn region_sample(
         if c == idx || c >= node_count { continue; }
         if (*node_ptr.add(c)).modality != my_modality { continue; }
         let sim = cosine(&(*node_ptr.add(idx)).pos, &(*node_ptr.add(c)).pos);
-        if sim > SIM_THRESHOLD {
-            add_edge(node_ptr, node_count, edges, idx, c, sim * 0.3, 1);
-            add_edge(node_ptr, node_count, edges, c, idx, sim * 0.3, 1);
-            // Don't activate distant nodes just from structural wiring —
-            // they should be woken by actual energy propagation.
-        }
+        if sim <= 0.0 { continue; }
+
+        let w = base_weight * sim;
+        add_edge(node_ptr, node_count, edges, idx, c, w, 1, false);
+        add_edge(node_ptr, node_count, edges, c, idx, w, 1, false);
     }
 }

@@ -22,6 +22,23 @@ pub(crate) fn hash64(bytes: &[u8]) -> u64 {
     h
 }
 
+pub(crate) fn normalize_embedding(v: &mut [f32; DIM]) {
+    let mut norm_sq = 0.0_f64;
+    for x in v.iter_mut() {
+        if !x.is_finite() {
+            *x = 0.0;
+        }
+        norm_sq += (*x as f64) * (*x as f64);
+    }
+
+    let norm = norm_sq.sqrt() as f32;
+    if norm > 1e-9 {
+        for x in v.iter_mut() {
+            *x /= norm;
+        }
+    }
+}
+
 /// Character-trigram hashing → DIM-dimensional embedding.
 pub(crate) fn text_to_pos(text: &str) -> [f32; DIM] {
     let mut v = [0.0f32; DIM];
@@ -43,9 +60,51 @@ pub(crate) fn text_to_pos(text: &str) -> [f32; DIM] {
             }
         }
     }
-    let norm: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt();
-    if norm > 1e-9 { for x in v.iter_mut() { *x /= norm; } }
+    normalize_embedding(&mut v);
     v
+}
+
+/// Asymptotic soft clamp — replaces hard `.clamp(lo, hi)` with a logistic
+/// curve that approaches `lo` and `hi` without ever reaching them.
+///
+/// Biophysical motivation: receptor binding, channel conductance, and
+/// enzymatic rates all saturate via Michaelis-Menten / Hill kinetics,
+/// never via hard walls. This function maps any real number into (lo, hi)
+/// using a logistic (sigmoid) curve centered at the midpoint.
+///
+/// Steepness `k` controls how quickly the curve approaches the bounds:
+///   k = 6.0  → transition region spans ~50% of (hi - lo)  (soft)
+///   k = 10.0 → transition region spans ~30% of (hi - lo)  (medium)
+///   k = 20.0 → transition region spans ~15% of (hi - lo)  (stiff, near-clamp)
+///
+/// For values well within [lo, hi], the output ≈ input (linear passthrough).
+#[inline]
+pub(crate) fn soft_clamp(x: f32, lo: f32, hi: f32, k: f32) -> f32 {
+    let mid = (lo + hi) * 0.5;
+    let range = hi - lo;
+    // Normalize x to [-1, 1] relative to the range, then apply logistic
+    let t = (x - mid) / (range * 0.5); // t ∈ roughly [-1, 1] when x ∈ [lo, hi]
+    let sigmoid = 1.0 / (1.0 + (-k * t).exp());
+    lo + range * sigmoid
+}
+
+/// Asymptotic weight saturation — replaces hard `.clamp(-cap, cap)`.
+///
+/// Uses `cap * tanh(w / cap)` which is the correct biophysical shape:
+/// receptor binding (Hill equation at n=1) and synaptic vesicle depletion
+/// both follow hyperbolic saturation. The weight smoothly approaches ±cap
+/// without ever reaching it.
+///
+/// For |w| << cap, output ≈ w (linear passthrough).
+/// For |w| >> cap, output → ±cap asymptotically.
+#[inline]
+pub(crate) fn saturate_weight(w: f32, cap: f32) -> f32 {
+    if !w.is_finite() || !cap.is_finite() || cap <= 0.0 {
+        return 0.0;
+    }
+
+    let saturated = cap * (w / cap).tanh();
+    if saturated.is_finite() { saturated } else { 0.0 }
 }
 
 pub(crate) fn cosine(a: &[f32; DIM], b: &[f32; DIM]) -> f32 {
@@ -54,36 +113,58 @@ pub(crate) fn cosine(a: &[f32; DIM], b: &[f32; DIM]) -> f32 {
     d
 }
 
-/// Split text into sentences at natural boundaries (., !, ?, ;, newlines).
-/// Returns non-empty trimmed sentences. A single short clause (no boundary
-/// punctuation) is returned as-is — this handles greetings like "hello".
-pub(crate) fn split_sentences(text: &str) -> Vec<String> {
-    let mut sentences = Vec::new();
-    let mut start = 0;
-    let bytes = text.as_bytes();
-    for (i, &b) in bytes.iter().enumerate() {
-        if b == b'.' || b == b'!' || b == b'?' || b == b';' || b == b'\n' {
-            let s = text[start..=i].trim();
-            if !s.is_empty() {
-                sentences.push(s.to_string());
-            }
-            start = i + 1;
+pub(crate) fn embedding_step_magnitude(
+    a: &mut [f32; DIM],
+    b: &mut [f32; DIM],
+    drift: f32,
+    repel: bool,
+) -> f32 {
+    if !drift.is_finite() || drift <= 0.0 {
+        return 0.0;
+    }
+
+    normalize_embedding(a);
+    normalize_embedding(b);
+    let before_a = *a;
+    let before_b = *b;
+
+    for i in 0..DIM {
+        let diff = b[i] - a[i];
+        if !diff.is_finite() {
+            continue;
+        }
+
+        let delta = diff * drift;
+        if !delta.is_finite() {
+            continue;
+        }
+
+        if repel {
+            a[i] -= delta;
+            b[i] += delta;
+        } else {
+            a[i] += delta;
+            b[i] -= delta;
         }
     }
-    // Trailing text after last boundary
-    if start < text.len() {
-        let s = text[start..].trim();
-        if !s.is_empty() {
-            sentences.push(s.to_string());
-        }
+
+    normalize_embedding(a);
+    normalize_embedding(b);
+
+    let mut step_a_sq = 0.0_f64;
+    let mut step_b_sq = 0.0_f64;
+    for i in 0..DIM {
+        let delta_a = a[i] - before_a[i];
+        let delta_b = b[i] - before_b[i];
+        step_a_sq += (delta_a as f64) * (delta_a as f64);
+        step_b_sq += (delta_b as f64) * (delta_b as f64);
     }
-    if sentences.is_empty() {
-        let t = text.trim();
-        if !t.is_empty() {
-            sentences.push(t.to_string());
-        }
+
+    if step_a_sq.is_finite() && step_b_sq.is_finite() {
+        ((step_a_sq.sqrt() + step_b_sq.sqrt()) * 0.5) as f32
+    } else {
+        0.0
     }
-    sentences
 }
 
 pub(crate) fn extract_trigrams(word: &str) -> Vec<String> {
@@ -95,43 +176,6 @@ pub(crate) fn extract_trigrams(word: &str) -> Vec<String> {
     b.windows(3)
         .map(|w| String::from_utf8_lossy(w).into_owned())
         .collect()
-}
-
-/// Sample one index from `candidates` weighted by activation using
-/// Gumbel-max trick: draw uniform noise, apply temperature scaling,
-/// pick argmax. This is mathematically equivalent to sampling from a
-/// softmax distribution — biological analog: Poisson firing rate ∝ activation.
-pub(crate) fn gumbel_sample(candidates: &[(usize, f32)], temp: f32, rng_seed: u32) -> Option<usize> {
-    if candidates.is_empty() { return None; }
-    // Simple LCG for determinism-free noise without pulling in rand crate
-    let mut state = rng_seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-    let mut best_idx = 0;
-    let mut best_score = f32::NEG_INFINITY;
-    for (k, &(idx, act)) in candidates.iter().enumerate() {
-        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        // Map state to (0,1) uniform
-        let u = (state >> 8) as f32 / (1u32 << 24) as f32;
-        // Gumbel noise: -ln(-ln(u))
-        let g = -(-(u.max(1e-9)).ln()).ln();
-        // Score = (activation / temperature) + Gumbel noise
-        let score = (act / temp) + g;
-        if k == 0 || score > best_score {
-            best_score = score;
-            best_idx = idx;
-        }
-    }
-    Some(best_idx)
-}
-
-/// Parse a media node label like "~aud:12.4s@kaqFzbe0D3A" into (timestamp_s, source).
-pub(crate) fn parse_media_label(label: &str) -> Option<(f32, &str)> {
-    // Format: ~aud:12.4s@SOURCE or ~vis:8.0s@SOURCE
-    let after_colon = label.find(':').map(|i| &label[i+1..])?;
-    let at_pos = after_colon.find('@')?;
-    let ts_str = &after_colon[..at_pos].trim_end_matches('s');
-    let source = &after_colon[at_pos+1..];
-    let ts: f32 = ts_str.parse().ok()?;
-    Some((ts, source))
 }
 
 /// Convert days since epoch to (year, month, day) — no chrono dependency.
@@ -148,4 +192,83 @@ pub(crate) fn days_to_ymd(days_since_epoch: u64) -> (u64, u64, u64) {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if m <= 2 { y + 1 } else { y } as u64;
     (y, m, d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{embedding_step_magnitude, normalize_embedding, saturate_weight};
+    use crate::constants::DIM;
+
+    #[test]
+    fn saturate_weight_zeroes_non_finite_inputs() {
+        assert_eq!(saturate_weight(f32::NAN, 1.0), 0.0);
+        assert_eq!(saturate_weight(f32::INFINITY, 1.0), 0.0);
+        assert_eq!(saturate_weight(0.5, f32::NAN), 0.0);
+        assert_eq!(saturate_weight(0.5, 0.0), 0.0);
+    }
+
+    #[test]
+    fn embedding_step_magnitude_tracks_actual_pair_movement() {
+        let mut a = [0.0_f32; DIM];
+        let mut b = [0.0_f32; DIM];
+        a[0] = 1.0;
+        b[1] = 1.0;
+
+        let step = embedding_step_magnitude(&mut a, &mut b, 0.25, false);
+
+        assert!((step - 0.32036448).abs() < 1e-5);
+        assert!((a[0] - 0.94868326).abs() < 1e-6);
+        assert!((a[1] - 0.31622776).abs() < 1e-6);
+        assert!((b[0] - 0.31622776).abs() < 1e-6);
+        assert!((b[1] - 0.94868326).abs() < 1e-6);
+    }
+
+    #[test]
+    fn embedding_step_magnitude_sanitizes_non_finite_coordinates() {
+        let mut a = [0.0_f32; DIM];
+        let mut b = [0.0_f32; DIM];
+        a[0] = f32::NAN;
+        b[1] = f32::INFINITY;
+
+        let step = embedding_step_magnitude(&mut a, &mut b, 0.1, true);
+
+        assert!(step.is_finite());
+        assert!(a.iter().all(|x| x.is_finite()));
+        assert!(b.iter().all(|x| x.is_finite()));
+    }
+
+    #[test]
+    fn embedding_step_magnitude_keeps_repeated_repulsion_bounded() {
+        let mut a = [0.0_f32; DIM];
+        let mut b = [0.0_f32; DIM];
+        a[0] = 1.0;
+        b[1] = 1.0;
+
+        for _ in 0..10_000 {
+            let step = embedding_step_magnitude(&mut a, &mut b, 0.25, true);
+            assert!(step.is_finite());
+            assert!(step <= 2.0 + 1e-6);
+            assert!(a.iter().all(|x| x.is_finite()));
+            assert!(b.iter().all(|x| x.is_finite()));
+        }
+
+        let norm_a = a.iter().map(|x| x * x).sum::<f32>().sqrt();
+        let norm_b = b.iter().map(|x| x * x).sum::<f32>().sqrt();
+        assert!((norm_a - 1.0).abs() < 1e-5);
+        assert!((norm_b - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn normalize_embedding_projects_back_to_unit_sphere() {
+        let mut v = [0.0_f32; DIM];
+        v[0] = 3.0;
+        v[1] = 4.0;
+        v[2] = f32::INFINITY;
+
+        normalize_embedding(&mut v);
+
+        let norm = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+        assert!((norm - 1.0).abs() < 1e-6);
+        assert!(v.iter().all(|x| x.is_finite()));
+    }
 }

@@ -1,28 +1,23 @@
-﻿/// CadenGraph v6 — Spiking cognitive substrate
+﻿/// rustBrain — Text emergence engine
 ///
-/// Eight mechanisms. No heuristics. Everything emerges from physics.
-///   1. Leaky integrate-and-fire (soma + dendritic compartments)
-///   2. Spike-timing-dependent plasticity (STDP)
-///   3. Neuromodulation (DA/NE/ACh emergent from compartment mismatch)
-///   4. Inhibitory interneurons (E/I balance via Dale's Law)
-///   5. Homeostatic plasticity (intrinsic excitability regulation)
-///   6. Sleep consolidation (offline STDP replay)
-///   7. Abstraction neurogenesis (dense co-firing → new concept node)
-///   8. Conservation of energy (firing budget = pre-fire soma; no amplification)
-///
-/// Reverberatory working memory (mutual edge boosts) and re-entrant
-/// feedback emerge from the edge structure + normal fire→propagate.
-///
-/// No LLM. No transformers. No pretrained embeddings. No heuristics.
-/// CPU + RAM only. Text → sub-word trigram features (SDR, not grandmother cells).
-/// Input sets soma. Physics does the rest.
+/// Text goes in. Dynamics, replay, and STDP do the rest.
+/// No explicit language model. No pretrained embeddings. No hard-coded
+/// workflow modules. Words, abstractions, and sequence traces emerge from
+/// deterministic text features, local wiring, replay, and homeostasis.
 ///
 /// Edge storage: dynamic arena (edges.bin) — nodes store offset+count+cap.
 /// No per-node edge ceiling. Grows as needed. Compacted during sleep.
 ///
 ///   POST /input  { "text": "..." }
-///   GET  /context → what survived the physics (episodes + active features)
-///   POST /sleep   → offline consolidation + edge arena compaction
+///   GET  /api/context → salient traces surviving the current dynamics
+///
+/// PROJECT THREAD: `PROJECT_THREAD.md` in this folder — status, next actions, decision log.
+/// Trajectories + dependencies: `TRAJECTORIES.md`, `DEPENDENCIES.md`. Findings: `RECON/`.
+/// Maintained by Deidre (Hermes agent). Last updated 2026-12-17.
+/// Short version: text-emergence engine, no backprop, no transformer. Died April 2026 from
+/// controller oscillation + depression-dominant STDP (diagnosis in PROJECT_THREAD.md).
+/// Revival path: T1 patches in TRAJECTORIES.md — spectral cap, three-factor rules, k-WTA floor,
+/// two-timescale controller. The brain.bin/edges.bin on disk are the April-10 trained state.
 
 mod constants;
 mod util;
@@ -32,11 +27,8 @@ mod config;
 mod logging;
 mod arena;
 mod physics;
-mod speech;
 mod diagnostics;
 mod routes;
-
-mod media;
 
 use constants::*;
 use util::*;
@@ -46,12 +38,11 @@ use config::*;
 use logging::*;
 use arena::*;
 use physics::*;
-use speech::*;
 use diagnostics::*;
 use routes::*;
 use crossbeam_channel::{Receiver, Sender};
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     fs::{self, OpenOptions},
     io,
     net::SocketAddr,
@@ -72,7 +63,7 @@ async fn main() -> io::Result<()> {
     // Initialize runtime-tunable config (loads config.json if present)
     let _ = CFG.set(BrainConfig::load_or_default());
 
-    println!("[brain] CadenGraph v6 — spiking cognitive substrate");
+    println!("[brain] rustBrain — text emergence engine");
     println!("[brain] DIM={DIM} NODE_CAP={}M FILE={:.1}GB",
         NODE_CAP / 1_000_000, FILE_SIZE as f64 / 1e9);
     println!("[brain] Edge arena: {} slots cap ({:.1} GB virtual)",
@@ -86,28 +77,9 @@ async fn main() -> io::Result<()> {
         crossbeam_channel::bounded(4096);
 
     let sleep_flag = Arc::new(AtomicBool::new(false));
-    // (idle_sleep_enabled removed — sleep is now autonomously driven
-    // by homeostatic pressure; no manual toggle needed.)
-    let autoplay_enabled   = Arc::new(AtomicBool::new(false));
-    let active_cancels: Arc<Mutex<Vec<Arc<AtomicBool>>>> = Arc::new(Mutex::new(Vec::new()));
     let shared_tick = Arc::new(AtomicU32::new(0));
-
-    let (speak_tx, speak_rx): (
-        Sender<tokio::sync::oneshot::Sender<SpeakOutput>>,
-        Receiver<tokio::sync::oneshot::Sender<SpeakOutput>>,
-    ) = crossbeam_channel::bounded(1);
-
-    let initial_neuro = Neuromodulators::new();
-    let initial_diag = unsafe {
-        build_diag(arena.node_ptr(), arena.count, arena.edges.ptr(), arena.edges.used,
-                   &HashSet::new(), 0, 0, 0, arena.feature_index.len(), 0, &initial_neuro, false,
-                   &arena.region_index)
-    };
     let shared = Arc::new(Mutex::new(Shared {
         context: vec![], active_count: 0, node_count: arena.count,
-        diag: initial_diag,
-        graph: GraphResponse::default(),
-        raster: RasterResponse::default(),
     }));
     let sensory_preview = Arc::new(Mutex::new(SensoryPreview::default()));
 
@@ -116,9 +88,7 @@ async fn main() -> io::Result<()> {
 
     // ── HTTP server ──────────────────────────────────────────────────
     let app = build_router(
-        tx.clone(), sleep_flag.clone(), autoplay_enabled.clone(),
-        active_cancels.clone(), shared.clone(), sensory_preview.clone(),
-        speak_tx.clone(), shared_tick.clone(),
+        tx.clone(), shared.clone(), sensory_preview.clone(), shared_tick.clone(),
     );
 
     let addr: SocketAddr = "0.0.0.0:7070".parse().unwrap();
@@ -182,17 +152,16 @@ async fn main() -> io::Result<()> {
         };
         let mut last_ctx: u32 = 0;
         let mut last_flush: u32 = 0;
-        let mut last_input_tick: u32 = tick_n;
         let mut sentences_ingested: u64 = 0;
         let mut words_ingested: u64 = 0;
 
         let mut replay_buffer: VecDeque<Vec<usize>> = VecDeque::new();
-        let mut prev_episode: Option<usize> = None;
+        let mut active_hash_window: VecDeque<u64> = VecDeque::new();
+        let mut active_hash_counts: HashMap<u64, u32> = HashMap::new();
+        let mut last_sleep_replay_hashes: HashSet<u64> = HashSet::new();
 
         // Homeostatic sleep pressure (Process S)
         let mut sleep_pressure: f32 = 0.0;
-        let mut last_sleep_tick: u32 = 0;
-        let mut replay_since_sleep: usize = 0;
 
         let mut buf_remove: Vec<usize> = Vec::with_capacity(256);
         let mut buf_fired: Vec<usize> = Vec::with_capacity(256);
@@ -200,13 +169,7 @@ async fn main() -> io::Result<()> {
         // buf_evict removed — Step 1e: no longer artificially limiting active set
         let mut tick_stats = TickStats::default();
         let mut window_stats = WindowStats::default();
-        let mut buf_reentrant: Vec<(usize, f32)> = Vec::with_capacity(cfg().reentrant_top_k() * 4);
-        // Spike journal: (node_index, tick) for recently fired word/episode nodes.
-        // speak_readout reads from this instead of doing BFS graph walks.
-        let mut spike_journal: Vec<(usize, u32)> = Vec::with_capacity(512);
-        // Spike raster buffer: (tick, node_index, modality) for ALL fired neurons.
-        // Used for time×neuron raster plot visualization via /api/raster.
-        let mut raster_buffer: Vec<(u32, usize, u8)> = Vec::with_capacity(5000);
+        let mut buf_reentrant: Vec<(usize, f32)> = Vec::new();
         let mut eq_state = EquilibriumState::new();
         let mut last_eq_tick: u32 = 0;
 
@@ -220,20 +183,90 @@ async fn main() -> io::Result<()> {
                     .open(if cfg!(windows) { "NUL" } else { "/dev/null" }).unwrap();
                 DiagLogger {
                     writer: std::io::BufWriter::new(f),
-                    path: String::from("(none)"),
                 }
             });
         let mut last_log_tick: u32 = 0;
 
+        let apply_sample_telemetry = |diag: &mut DiagSnapshot, window: &WindowStats, active_hash_counts: &HashMap<u64, u32>| {
+            diag.window = window.clone();
+            let drift_mean = if diag.window.embedding_drift_events > 0 {
+                (diag.window.embedding_drift_total / diag.window.embedding_drift_events as f64) as f32
+            } else {
+                0.0
+            };
+            diag.embedding_drift_mean = if drift_mean.is_finite() { drift_mean.max(0.0) } else { 0.0 };
+            diag.active_set_recurrence = if diag.active_count > 0 && diag.active_set_hash != 0 {
+                active_hash_counts.get(&diag.active_set_hash).copied().unwrap_or(0)
+            } else {
+                0
+            };
+        };
+
+        let remember_active_hash = |hash: u64, active_hash_window: &mut VecDeque<u64>, active_hash_counts: &mut HashMap<u64, u32>| {
+            if hash == 0 {
+                return;
+            }
+            *active_hash_counts.entry(hash).or_insert(0) += 1;
+            active_hash_window.push_back(hash);
+            while active_hash_window.len() > 256 {
+                if let Some(old) = active_hash_window.pop_front() {
+                    if let Some(count) = active_hash_counts.get_mut(&old) {
+                        *count = count.saturating_sub(1);
+                        if *count == 0 {
+                            active_hash_counts.remove(&old);
+                        }
+                    }
+                }
+            }
+        };
+
+        let replay_buffer_metrics = |replay: &VecDeque<Vec<usize>>, previous_sleep: &HashSet<u64>| {
+            let mut unique_hashes: HashSet<u64> = HashSet::new();
+            let mut unique_nodes: HashSet<usize> = HashSet::new();
+            let mut total_nodes = 0usize;
+            let mut novel_hashes = 0usize;
+
+            for seq in replay {
+                let hash = fingerprint_indices(seq);
+                if unique_hashes.insert(hash) && !previous_sleep.contains(&hash) {
+                    novel_hashes += 1;
+                }
+                total_nodes += seq.len();
+                for &idx in seq {
+                    unique_nodes.insert(idx);
+                }
+            }
+
+            let replay_candidates = replay.len() as u32;
+            let replay_diversity = if replay_candidates > 0 {
+                unique_hashes.len() as f32 / replay_candidates as f32
+            } else {
+                0.0
+            };
+            let replay_overlap = if total_nodes > 0 {
+                1.0 - unique_nodes.len() as f32 / total_nodes as f32
+            } else {
+                0.0
+            };
+            let replay_novelty = if unique_hashes.is_empty() {
+                0.0
+            } else {
+                novel_hashes as f32 / unique_hashes.len() as f32
+            };
+
+            (replay_candidates, replay_diversity, replay_overlap, replay_novelty)
+        };
+
         // Log boot event
         {
-            let boot_diag = unsafe { build_diag(
+            let mut boot_diag = unsafe { build_diag(
                 arena.node_ptr(), arena.count, arena.edges.ptr(), arena.edges.used,
                 &active, tick_n,
                 sentences_ingested, words_ingested,
                 arena.feature_index.len(), rx.len(), &neuro, false,
                 &arena.region_index,
             ) };
+            apply_sample_telemetry(&mut boot_diag, &WindowStats::default(), &active_hash_counts);
             let mut entry = DiagLogger::entry_from_diag(&boot_diag, "boot",
                 Some(format!("fresh={fresh_brain}, nodes={}", arena.count)));
             entry.sleep_pressure = sleep_pressure;
@@ -257,7 +290,13 @@ async fn main() -> io::Result<()> {
                     &arena.region_index,
                 ) };
                 diag.sleep_pressure = sleep_pressure;
-                shared_phys.lock().unwrap_or_else(|e| e.into_inner()).diag = diag.clone();
+                apply_sample_telemetry(&mut diag, &window_stats, &active_hash_counts);
+                let (replay_candidates, replay_diversity, replay_overlap, replay_novelty) =
+                    replay_buffer_metrics(&replay_buffer, &last_sleep_replay_hashes);
+                diag.replay_candidates = replay_candidates;
+                diag.replay_diversity = replay_diversity;
+                diag.replay_overlap = replay_overlap;
+                diag.replay_novelty = replay_novelty;
 
                 // Log sleep start
                 {
@@ -267,24 +306,41 @@ async fn main() -> io::Result<()> {
                 }
 
                 let pre_sleep_edges = arena.edges.used;
-                unsafe {
+                let pre_sleep_mean_weight = diag.mean_weight;
+                let replay_summary = unsafe {
                     sleep_cycle(
                         &mut arena, &mut active,
                         &mut tick_n, &mut neuro, &replay_buffer,
                         &mut buf_remove, &mut buf_fired, &mut buf_wake,
-                    );
-                }
+                    )
+                };
                 arena.flush(tick_n as u64, &neuro);
 
                 // Log sleep end
                 {
-                    let post_diag = unsafe { build_diag(
+                    let mut post_diag = unsafe { build_diag(
                         arena.node_ptr(), arena.count, arena.edges.ptr(), arena.edges.used,
                         &active, tick_n,
                         sentences_ingested, words_ingested,
                         arena.feature_index.len(), rx.len(), &neuro, false,
                         &arena.region_index,
                     ) };
+                    apply_sample_telemetry(&mut post_diag, &window_stats, &active_hash_counts);
+                    let replay_hash_set: HashSet<u64> = replay_summary.replay_hashes.iter().copied().collect();
+                    let replay_novelty = if replay_hash_set.is_empty() {
+                        0.0
+                    } else {
+                        replay_hash_set.iter()
+                            .filter(|hash| !last_sleep_replay_hashes.contains(hash))
+                            .count() as f32 / replay_hash_set.len() as f32
+                    };
+                    last_sleep_replay_hashes = replay_hash_set;
+                    post_diag.replay_candidates = replay_summary.replay_candidates as u32;
+                    post_diag.replay_replayed = replay_summary.replayed_sequences as u32;
+                    post_diag.replay_diversity = replay_summary.replay_diversity;
+                    post_diag.replay_overlap = replay_summary.replay_overlap;
+                    post_diag.replay_novelty = replay_novelty;
+                    post_diag.replay_plasticity_delta = post_diag.mean_weight - pre_sleep_mean_weight;
                     let edges_pruned = pre_sleep_edges.saturating_sub(arena.edges.used);
                     let entry = DiagLogger::entry_from_diag(&post_diag, "sleep_end",
                         Some(format!("edges_pruned={edges_pruned}, edges_after={}", arena.edges.used)));
@@ -293,8 +349,6 @@ async fn main() -> io::Result<()> {
 
                 // Reset homeostatic accumulators — sleep relieved the pressure
                 sleep_pressure = 0.0;
-                replay_since_sleep = 0;
-                last_sleep_tick = tick_n;
             }
 
             // ── Ingest ──────────────────────────────────────────────
@@ -305,125 +359,27 @@ async fn main() -> io::Result<()> {
             // that's a sign the physics (WTA, inhibition, AHP) needs tuning,
             // not that we need an artificial gate.
             if let Ok(sensory) = rx.try_recv() {
-                last_input_tick = tick_n;
 
-                // ── Dispatch on modality ─────────────────────────────
-                // MediaFrames are expanded into individual ingest calls
-                // plus cross-modal temporal binding.
-                let (text_input, media_frame) = match sensory {
-                    SensoryInput::Text(p) => (Some(p), None),
-                    SensoryInput::MediaFrame(f) => (
-                        f.text.as_ref().map(|s| InputPayload { sentence: s.clone() }),
-                        Some(f),
-                    ),
+                let text_input = match sensory {
+                    SensoryInput::Text(p) => p,
                 };
 
                 // ── Update live sensory preview ──────────────────────
-                {
-                    let mut pv = preview_phys.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Some(ref mf) = media_frame {
-                        // Only update preview if this frame belongs to the current video.
-                        // Stale frames from a finished video (still in the channel) are
-                        // ingested for training but must not flip media_active back to true.
-                        let is_current = pv.expected_source.is_empty()
-                            || mf.source == pv.expected_source;
-                        if is_current {
-                            pv.timestamp_ms = mf.timestamp_ms;
-                            if !pv.media_path.is_empty() {
-                                pv.media_active = true;
-                            }
-                            if let Some(ref audio) = mf.audio {
-                                pv.mel = audio.mel.to_vec();
-                            }
-                            if let Some(ref frame) = mf.frame_rgb {
-                                pv.frame_rgb = frame.clone();
-                            }
-                            if let Some(ref text) = mf.text {
-                                pv.text = text.clone();
-                            }
-                        }
-                    } else if let Some(ref p) = text_input {
-                        // Pure text input (book feed)
-                        pv.text = p.sentence.clone();
-                        pv.media_active = false;
-                    }
-                }
+                preview_phys.lock().unwrap_or_else(|e| e.into_inner()).text = text_input.sentence.clone();
 
-                // Collect all node indices from this timeslice for cross-modal binding
+                // Collect all node indices from this timeslice for replay.
                 let mut frame_indices: Vec<usize> = Vec::new();
 
-                // ── Audio ingest (gated) ─────────────────────────
-                if cfg().enable_audio() {
-                    if let Some(ref mf) = media_frame {
-                        if let Some(ref audio) = mf.audio {
-                            let key = media::audio_key(&audio.mel);
-                            let (idx, is_novel) = if let Some(&existing) = arena.feature_index.get(&key) {
-                                (existing, false)
-                            } else {
-                                let pos = media::audio_to_pos(&audio.mel);
-                                let label = media::audio_label(audio.timestamp_ms, &mf.source);
-                                (arena.alloc(pos, &label, key, MOD_AUDIO), true)
-                            };
-
-                            unsafe {
-                                (*arena.node_ptr().add(idx)).soma = cfg().input_strength();
-                            }
-                            active.insert(idx);
-                            frame_indices.push(idx);
-
-                            if is_novel {
-                                unsafe {
-                                    region_sample(
-                                        arena.node_ptr(), arena.count, &mut arena.edges,
-                                        &arena.region_index, idx, MOD_AUDIO, &mut active,
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // ── Video ingest (gated) ─────────────────────────
-                if cfg().enable_video() {
-                    if let Some(ref mf) = media_frame {
-                        if let Some(ref video) = mf.video {
-                            let key = media::video_key(video);
-                            let (idx, is_novel) = if let Some(&existing) = arena.feature_index.get(&key) {
-                                (existing, false)
-                            } else {
-                                let pos = media::video_to_pos(video);
-                                let label = media::video_label(video.timestamp_ms, &mf.source);
-                                (arena.alloc(pos, &label, key, MOD_VIDEO), true)
-                            };
-
-                            unsafe {
-                                (*arena.node_ptr().add(idx)).soma = cfg().input_strength();
-                            }
-                            active.insert(idx);
-                            frame_indices.push(idx);
-
-                            if is_novel {
-                                unsafe {
-                                    region_sample(
-                                        arena.node_ptr(), arena.count, &mut arena.edges,
-                                        &arena.region_index, idx, MOD_VIDEO, &mut active,
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
-
                 // ── Text ingest ─────────────────────────────────────
-                // Three-level hierarchy: trigrams → words → episodes
+                // Two explicit text levels are built here: trigrams → words.
                 // Trigrams are sub-lexical features (phoneme-like).
                 // Words are the binding unit — they aggregate their trigrams
                 // and provide a mid-level representation for neurogenesis
-                // to form abstractions from. Episodes bind words into
-                // sequential context (hippocampal episodic memory).
-                if let Some(input) = text_input {
-
-                let words: Vec<String> = input.sentence.split_whitespace()
+                // to form abstractions from. Sequential context is left in
+                // recurrent word-word wiring and replay rather than being
+                // hard-coded into a dedicated episode node per sentence.
+                {
+                let words: Vec<String> = text_input.sentence.split_whitespace()
                     .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'')
                               .to_string())
                     .filter(|w| !w.is_empty())
@@ -432,14 +388,27 @@ async fn main() -> io::Result<()> {
                 sentences_ingested += 1;
                 words_ingested += words.len() as u64;
                 diag_logger.write_event(tick_n, "input",
-                    &format!("words={} text={}", words.len(), &input.sentence[..input.sentence.len().min(120)]));
+                    &format!("words={} text={}", words.len(), &text_input.sentence[..text_input.sentence.len().min(120)]));
 
+                // ── Create nodes and wire edges ──────────────────────────
+                // Developmental prior: nodes start from a deterministic
+                // trigram-hash scaffold, then local wiring + drift carve out
+                // semantics from experience. No imported lexical geometry.
                 let mut prev_word_idx: Option<usize> = None;
                 let mut sentence_indices: Vec<usize> = Vec::new();
-                let mut word_indices: Vec<usize> = Vec::new();
 
                 for word in &words {
                     let trigrams = extract_trigrams(word);
+                    let trigram_drive = if trigrams.is_empty() {
+                        0.0
+                    } else {
+                        // A lexical percept carries a bounded afferent budget.
+                        // Longer words distribute that drive across more
+                        // sub-lexical features instead of injecting more total
+                        // energy into cortex.
+                        cfg().input_strength() / trigrams.len() as f32
+                    };
+                    let word_drive = cfg().input_strength() * 0.5;
 
                     // ── Trigram layer ────────────────────────────────
                     let mut prev_tri: Option<usize> = None;
@@ -461,13 +430,12 @@ async fn main() -> io::Result<()> {
                         let node_count = arena.count;
 
                         unsafe {
-                            (*node_ptr.add(idx)).soma = cfg().input_strength();
+                            (*node_ptr.add(idx)).soma += trigram_drive;
 
                             // Sequential trigram edges (within word)
-                            // Phase 3a: All edges start with initial_weight — STDP differentiates them
                             if let Some(pi) = prev_tri {
-                                add_edge(node_ptr, node_count, &mut arena.edges, pi, idx, cfg().initial_weight(), 0);
-                                add_edge(node_ptr, node_count, &mut arena.edges, idx, pi, cfg().initial_weight(), 1);
+                                add_edge(node_ptr, node_count, &mut arena.edges, pi, idx, cfg().initial_weight(), 0, false);
+                                add_edge(node_ptr, node_count, &mut arena.edges, idx, pi, cfg().initial_weight(), 1, false);
                                 active.insert(pi);
                             }
 
@@ -484,18 +452,14 @@ async fn main() -> io::Result<()> {
                     }
 
                     // ── Word-level node ──────────────────────────────
-                    // Centroid of constituent trigrams. Embedding is the
-                    // average of its parts — a compositional representation
-                    // that emerges from the trigram space. The word node
-                    // acts as a binding site: trigrams→word (soma) lets
-                    // trigram activation reconstitute the word; word→trigrams
-                    // (dendrite) lets the word prime its parts for prediction.
+                    // Word coordinates are the normalized centroid of their
+                    // sub-lexical features. Similar forms begin nearby, but
+                    // meaning still has to be learned through co-firing.
                     if !word_tri_indices.is_empty() {
                         let word_key = hash64(format!("w:{}", word.to_lowercase()).as_bytes());
                         let (w_idx, is_novel_word) = if let Some(&existing) = arena.feature_index.get(&word_key) {
                             (existing, false)
                         } else {
-                            // Centroid of trigram embeddings
                             let mut wpos = [0.0f32; DIM];
                             for &ti in &word_tri_indices {
                                 let n = unsafe { &*arena.node_ptr().add(ti) };
@@ -515,23 +479,18 @@ async fn main() -> io::Result<()> {
 
                         unsafe {
                             // Trigram → word (soma): trigram activation drives the word
-                            // Phase 3a: Unified initial_weight for all edges
                             for &ti in &word_tri_indices {
-                                add_edge(node_ptr, node_count, &mut arena.edges, ti, w_idx, cfg().initial_weight(), 0);
-                                // Word → trigram (dendrite): word primes its trigrams
-                                add_edge(node_ptr, node_count, &mut arena.edges, w_idx, ti, cfg().initial_weight(), 1);
+                                add_edge(node_ptr, node_count, &mut arena.edges, ti, w_idx, cfg().initial_weight(), 0, false);
+                                add_edge(node_ptr, node_count, &mut arena.edges, w_idx, ti, cfg().initial_weight(), 1, false);
                             }
 
                             // Sequential word edges (between consecutive words)
                             if let Some(pw) = prev_word_idx {
-                                add_edge(node_ptr, node_count, &mut arena.edges, pw, w_idx, cfg().initial_weight(), 0);
-                                add_edge(node_ptr, node_count, &mut arena.edges, w_idx, pw, cfg().initial_weight(), 1);
+                                add_edge(node_ptr, node_count, &mut arena.edges, pw, w_idx, cfg().initial_weight(), 0, false);
+                                add_edge(node_ptr, node_count, &mut arena.edges, w_idx, pw, cfg().initial_weight(), 1, false);
                             }
 
-                            // Word node gets moderate activation — not as strong as
-                            // direct input (it should be driven by its trigrams converging)
-                            // but enough to participate in the active set immediately
-                            (*node_ptr.add(w_idx)).soma += cfg().input_strength() * 0.5;
+                            (*node_ptr.add(w_idx)).soma += word_drive;
 
                             if is_novel_word {
                                 region_sample(
@@ -542,41 +501,20 @@ async fn main() -> io::Result<()> {
                         }
 
                         active.insert(w_idx);
-                        word_indices.push(w_idx);
                         sentence_indices.push(w_idx);
                         prev_word_idx = Some(w_idx);
-                    }
-                }
-
-                // ── Hippocampal episode binding ──────────────────
-                // Episode centroid is computed from word-level nodes
-                // (not trigrams) — this gives episodes a semantic
-                // representation at the right granularity.
-                {
-                    let ep_text: String = words.join(" ");
-                    if let Some(ep_idx) = unsafe { bind_episode(
-                        &mut arena, &mut active, &word_indices,
-                        &ep_text, tick_n, prev_episode, 0.3,
-                    ) } {
-                        sentence_indices.push(ep_idx);
-                        prev_episode = Some(ep_idx);
                     }
                 }
 
                 frame_indices.extend(sentence_indices.iter().copied());
 
                 } // end if !words.is_empty()
-                } // end if let Some(input) = text_input
+                }
 
                 // ── Sleep replay buffer ─────────────────────────────
                 if !frame_indices.is_empty() {
                     replay_buffer.push_back(frame_indices.clone());
-                    replay_since_sleep += 1;
                     if replay_buffer.len() > REPLAY_CAP { replay_buffer.pop_front(); }
-
-                    // Sleep pressure from structural wiring: each ingested
-                    // frame creates ~20–30 novel edges (trigram, word, episode).
-                    sleep_pressure += frame_indices.len() as f32 * cfg().sleep_pressure_per_edge();
                 }
             } // end if let Ok(sensory)
 
@@ -605,29 +543,6 @@ async fn main() -> io::Result<()> {
             window_stats.accumulate(&tick_stats, active.len());
             diag_logger.write_tick(tick_n, &tick_stats, active.len());
 
-            // ── Spike journal: record word/episode spikes for speak ──
-            unsafe {
-                let node_ptr = arena.node_ptr();
-                for &fi in &buf_fired {
-                    if fi >= arena.count { continue; }
-                    let n = &*node_ptr.add(fi);
-                    if is_word_node(n) || (n.text_len > 0 && node_text(n).contains(' ')) {
-                        spike_journal.push((fi, tick_n));
-                    }
-                    // Record spikes for raster visualization (downsample to keep buffer useful)
-                    // At 7% firing with 68K nodes, ~5K spikes/tick. Sample ~1-in-8 to get ~600/tick.
-                    if (fi.wrapping_mul(2654435761) & 7) == 0 {
-                        raster_buffer.push((tick_n, fi, n.modality));
-                    }
-                }
-                // Prune entries older than 500 ticks
-                spike_journal.retain(|&(_, t)| tick_n.wrapping_sub(t) < 500);
-                // Cap raster buffer at 50000 entries (~80 ticks at ~600 spikes/tick)
-                if raster_buffer.len() > 50000 {
-                    raster_buffer.drain(0..(raster_buffer.len() - 50000));
-                }
-            }
-
             // ── Equilibrium updater (every 100 ticks) ────────────────
             // Derived parameters (threshold, learning rates, leak hierarchy,
             // reverb, neurogenesis threshold, abstraction weights) self-tune
@@ -637,16 +552,16 @@ async fn main() -> io::Result<()> {
                 unsafe {
                     equilibrium_update(
                         arena.node_ptr(), arena.count, arena.edges.ptr(),
-                        tick_n, &mut eq_state,
+                            tick_n, &window_stats, neuro.is_sleeping, &mut eq_state,
                     );
                 }
                 last_eq_tick = tick_n;
             }
 
             // ── Sleep pressure accumulation (Process S) ─────────────
-            // Each fired neuron drives ~LTP_SAMPLE_CAP STDP checks.
-            // Pressure accumulates proportionally to synaptic potentiation.
-            sleep_pressure += buf_fired.len() as f32 * cfg().sleep_pressure_per_ltp();
+            // Tie pressure to actual potentiation events already produced by
+            // the substrate rather than to ingest bookkeeping.
+            sleep_pressure += tick_stats.ltp_events as f32 * cfg().sleep_pressure_per_ltp();
 
             // ── Neurogenesis ─────────────────────────────────────────
             if tick_n % cfg().neurogenesis_interval() == 0 {
@@ -685,22 +600,31 @@ async fn main() -> io::Result<()> {
                     let edge_ptr = arena.edges.ptr();
 
                     buf_reentrant.clear();
+                    let mut total_reentrant_drive = 0.0f32;
                     for &i in active.iter() {
                         if i >= node_count { continue; }
                         let n = &*node_ptr.add(i);
                         if n.last_spike == 0 { continue; }
                         if n.edge_count == 0 { continue; }
-                        let recency = 1.0 / (1.0 + tick_n.saturating_sub(n.last_spike) as f32 * 0.05);
-                        buf_reentrant.push((i, n.soma.abs() + recency));
+                        let drive = n.soma.abs() + n.dendrite.max(0.0);
+                        if drive <= cfg().active_epsilon() { continue; }
+                        total_reentrant_drive += drive;
+                        buf_reentrant.push((i, drive));
                     }
-                    buf_reentrant.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
-                    buf_reentrant.truncate(cfg().reentrant_top_k());
 
-                    for &(ep_idx, _) in &buf_reentrant {
+                    let total_budget = gated_strength * total_reentrant_drive;
+                    for &(ep_idx, drive) in &buf_reentrant {
                         let ep = &*node_ptr.add(ep_idx);
                         let ec = ep.edge_count as usize;
                         let off = ep.edge_offset as usize;
-                        let fan_out = ec.max(1) as f32;
+                        let mut total_w = 0.0f32;
+                        for ei in 0..ec {
+                            let e = &*edge_ptr.add(off + ei);
+                            if edge_compartment(e.target) != 0 { continue; }
+                            total_w += e.weight.max(0.0);
+                        }
+                        if total_w <= 0.0 || total_budget <= 0.0 { continue; }
+                        let source_budget = total_budget * drive / total_reentrant_drive;
                         for ei in 0..ec {
                             let e = &*edge_ptr.add(off + ei);
                             let ti = edge_idx(e.target);
@@ -709,7 +633,7 @@ async fn main() -> io::Result<()> {
                             let w = e.weight;
                             if w <= 0.0 { continue; }
                             let target = &mut *node_ptr.add(ti);
-                            target.soma += gated_strength * w / fan_out;
+                            target.soma += source_budget * w / total_w;
                             if target.soma >= cfg().active_epsilon() {
                                 active.insert(ti);
                             }
@@ -717,37 +641,6 @@ async fn main() -> io::Result<()> {
                     }
                 }
                 }
-            }
-
-            // ── Speak (post-physics, spike-driven) ────────────────────
-            // TEMPORARY STUB: reads highest-soma word nodes from active set.
-            // NO efference copy — spoken words already fire via physics,
-            // and their spikes propagate through existing edges naturally.
-            // Episode binding happens in HTTP handler if needed.
-            if let Ok(resp_tx) = speak_rx.try_recv() {
-                eprintln!("[phys] speak start (active) tick={tick_n} active={}", active.len());
-                let node_ptr = arena.node_ptr();
-                let node_count = arena.count;
-                let edge_ptr = arena.edges.ptr();
-                let active_ref = &active;
-                let journal_ref = &spike_journal;
-                let output = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    unsafe { speak_full(node_ptr, node_count, edge_ptr, active_ref, tick_n, journal_ref) }
-                })).unwrap_or_else(|e| {
-                    eprintln!("[phys] speak PANICKED (active): {:?}", e.downcast_ref::<&str>().copied()
-                        .or_else(|| e.downcast_ref::<String>().map(|s| s.as_str())));
-                    SpeakOutput::default()
-                });
-
-                let is_silent = output.text == "[silent]";
-                let word_count = output.word_indices.len();
-                diag_logger.write_event(tick_n, "speak",
-                    &format!("words={} silent={} text={}",
-                        word_count, is_silent,
-                        &output.text[..output.text.len().min(120)]));
-
-                eprintln!("[phys] speak done: {} words", word_count);
-                let _ = resp_tx.send(output);
             }
 
             // Step 1e: Active-set eviction removed. The active set size
@@ -763,24 +656,19 @@ async fn main() -> io::Result<()> {
                 let ctx = unsafe {
                     build_context(arena.node_ptr(), arena.count, &active, tick_n)
                 };
-                // Always run full build_diag — at ~10K sampled nodes it's cheap enough
-                // to run every 20 ticks and avoids stale mixed-age data in the display.
-                let mut diag = unsafe { build_diag(
-                    arena.node_ptr(), arena.count, arena.edges.ptr(), arena.edges.used,
-                    &active, tick_n,
-                    sentences_ingested, words_ingested,
-                    arena.feature_index.len(), rx.len(), &neuro, false,
-                    &arena.region_index,
-                ) };
-                diag.sleep_pressure = sleep_pressure;
-                // Always attach current window stats so /api/health sees live data
-                diag.window = window_stats.clone();
-
-                // ── Periodic diagnostic log ──────────────────────────
-                // Sample every LOG_INTERVAL ticks — the brain's "EEG trace"
                 if tick_n.wrapping_sub(last_log_tick) >= cfg().log_interval() {
+                    let mut diag = unsafe { build_diag(
+                        arena.node_ptr(), arena.count, arena.edges.ptr(), arena.edges.used,
+                        &active, tick_n,
+                        sentences_ingested, words_ingested,
+                        arena.feature_index.len(), rx.len(), &neuro, false,
+                        &arena.region_index,
+                    ) };
+                    diag.sleep_pressure = sleep_pressure;
+                    apply_sample_telemetry(&mut diag, &window_stats, &active_hash_counts);
                     let entry = DiagLogger::entry_from_diag(&diag, "sample", None);
                     diag_logger.write(&entry);
+                    remember_active_hash(diag.active_set_hash, &mut active_hash_window, &mut active_hash_counts);
                     window_stats.reset();
                     last_log_tick = tick_n;
                 }
@@ -791,11 +679,6 @@ async fn main() -> io::Result<()> {
                         context: ctx,
                         active_count: active.len(),
                         node_count: arena.count,
-                        diag,
-                        graph: unsafe { build_graph(
-                            arena.node_ptr(), arena.count, arena.edges.ptr(), &active, 50
-                        ) },
-                        raster: RasterResponse { spikes: raster_buffer.clone() },
                     };
                 }
                 last_ctx = tick_n;
@@ -809,44 +692,38 @@ async fn main() -> io::Result<()> {
 
             // ── Homeostatic sleep (Process S) ────────────────────────
             // The brain sleeps when it *needs* to, not on an idle timer.
-            // Three independent physiological drives, any one sufficient:
+            // Two physiological drives are allowed to trigger it directly:
             //   1. Synaptic load — cumulative LTP demands SHY downscaling
             //   2. Arena fragmentation — edge growth demands compaction
-            //   3. Replay debt — unconsolidated sequences demand replay
+            // Replay history is observed, but not allowed to force sleep via
+            // a separate counter heuristic; consolidation demand should show
+            // up through the physical load variables above.
             //
             // Guards (all must be true before any drive triggers sleep):
             //   - Input queue is drained (not mid-feed)
-            //   - Active set has settled (not mid-thought)
-            //   - Quiet period elapsed since last input (drowsy transition)
-            //   - Cooldown since last sleep (prevent rapid cycling)
             //   - Not already sleeping
             // Sleep gating: adenosine (sleep_pressure) accumulates from
             // synaptic activity and eventually overpowers the ascending
             // arousal system regardless of cortical activity level.
-            // The only hard gates: not mid-feed (rx empty), not mid-input
-            // (quiet period elapsed), and cooldown since last sleep.
+            // The only hard gate here is not being mid-feed (rx empty).
             // Activity level is NOT a gate — in biology, sleep pressure
             // overwhelms even high arousal states. A dense recurrent
             // network can sustain firing cascades indefinitely; sleep is
             // the mechanism that breaks them via SHY downscaling.
             if !sleep_flag_phys.load(Ordering::Relaxed) {
-                let ready = rx.is_empty()
-                    && tick_n.saturating_sub(last_input_tick) > cfg().sleep_quiet_ticks()
-                    && tick_n.saturating_sub(last_sleep_tick) > cfg().sleep_cooldown_ticks();
+                let ready = rx.is_empty();
 
                 let synaptic_need  = sleep_pressure >= cfg().sleep_pressure_threshold();
                 let arena_need     = arena.edges.used as f32
                     > EDGE_ARENA_CAP as f32 * cfg().sleep_arena_frac();
-                let replay_need    = replay_since_sleep >= cfg().sleep_replay_debt();
 
-                if ready && (synaptic_need || arena_need || replay_need) {
+                if ready && (synaptic_need || arena_need) {
                     let reason = if synaptic_need { "synaptic load" }
-                        else if arena_need { "arena fragmentation" }
-                        else { "replay debt" };
-                    println!("[sleep] homeostatic trigger: {} (pressure={:.1}, arena={:.1}%, replay_debt={}, active={})",
+                        else { "arena fragmentation" };
+                    println!("[sleep] homeostatic trigger: {} (pressure={:.1}, arena={:.1}%, replay_buffer={}, active={})",
                         reason, sleep_pressure,
                         arena.edges.used as f64 / EDGE_ARENA_CAP as f64 * 100.0,
-                        replay_since_sleep, active.len());
+                        replay_buffer.len(), active.len());
                     sleep_flag_phys.store(true, Ordering::Relaxed);
                 }
             }

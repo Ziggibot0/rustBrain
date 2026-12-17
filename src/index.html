@@ -1,1855 +1,564 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CadenGraph v6</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: system-ui, sans-serif; background: #0a0a0f; color: #d0d0d0; height: 100vh; display: flex; flex-direction: column; }
-  header { background: #12121a; padding: 10px 20px; display: flex; align-items: center; gap: 16px; border-bottom: 1px solid #222; flex-shrink: 0; }
-  header h1 { font-size: 16px; color: #7af; font-weight: 600; white-space: nowrap; }
-  .badge { font-size: 11px; padding: 2px 10px; border-radius: 10px; font-weight: 600; }
-  .badge.awake { background: #1a3a1a; color: #6e8; }
-  .badge.sleeping { background: #3a3a1a; color: #fa5; animation: pulse 1.5s ease-in-out infinite; }
-  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.5} }
-  .hdr-stats { display: flex; gap: 14px; font-size: 12px; color: #666; margin-left: auto; }
-  .hdr-stats span { color: #999; }
-  .main { display: flex; flex: 1; overflow: hidden; }
-  .col { display: flex; flex-direction: column; overflow-y: auto; padding: 12px; }
-  .col + .col { border-left: 1px solid #1a1a24; }
-  .col-left { width: 320px; min-width: 280px; flex-shrink: 0; }
-  .col-center { flex: 1; min-width: 360px; }
-  .col-right { width: 300px; min-width: 260px; flex-shrink: 0; }
-  h2 { font-size: 11px; color: #5a8abf; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 10px; }
-  /* ── Cards ─────────────────────────────────────────── */
-  .card { background: #0e0e16; border: 1px solid #1a1a24; border-radius: 8px; padding: 10px; margin-bottom: 10px; }
-  .card-title { font-size: 11px; color: #7af; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; font-weight: 600; }
-  /* ── Form elements ─────────────────────────────────── */
-  .row { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; }
-  select, button { font-size: 12px; padding: 6px 10px; border-radius: 5px; border: 1px solid #2a2a3a; background: #14141e; color: #ccc; }
-  select { flex: 1; }
-  input[type="text"], input[type="url"] { font-size: 12px; padding: 6px 10px; border-radius: 5px; border: 1px solid #2a2a3a; background: #14141e; color: #ccc; flex: 1; }
-  input:focus { outline: none; border-color: #4a7aaa; }
-  button { cursor: pointer; transition: background .12s; }
-  button:hover { background: #22223a; }
-  button:disabled { opacity: .35; cursor: default; }
-  .btn-pri { background: #1a3a6a; color: #9cf; }
-  .btn-pri:hover { background: #2a4a7a; }
-  .btn-del { background: #4a1a1a; color: #f99; }
-  .btn-del:hover { background: #5a2a2a; }
-  .btn-toggle { flex: 1; font-size: 11px; padding: 5px 8px; text-align: center; }
-  .btn-toggle.on { background: #1a3a1a; color: #6e8; border-color: #2a4a2a; }
-  .upload-label { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; border-radius: 5px; border: 1px solid #2a2a3a; background: #14141e; color: #aaa; cursor: pointer; font-size: 12px; }
-  .upload-label:hover { background: #1a1a2a; }
-  .upload-label input { display: none; }
-  .status-text { font-size: 11px; color: #666; min-height: 14px; }
-  /* ── Progress ──────────────────────────────────────── */
-  .progress { background: #14141e; border-radius: 5px; height: 22px; overflow: hidden; position: relative; border: 1px solid #222; margin: 6px 0; }
-  .progress-fill { height: 100%; background: linear-gradient(90deg,#1a3a6a,#3a6a9a); transition: width .3s; border-radius: 4px; }
-  .progress-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #999; }
-  /* ── Feed log ──────────────────────────────────────── */
-  .feed-log { flex: 1; background: #0a0a12; border: 1px solid #1a1a24; border-radius: 5px; padding: 6px; font-size: 11px; font-family: monospace; overflow-y: auto; min-height: 60px; color: #555; }
-  .feed-log .sent { color: #5a8; }
-  /* ── Perception ────────────────────────────────────── */
-  .perception { display: flex; flex-direction: column; gap: 8px; }
-  .frame-wrap { position: relative; background: #000; border-radius: 6px; overflow: hidden; aspect-ratio: 4/3; display: flex; align-items: center; justify-content: center; border: 1px solid #1a1a24; display:none; }
-  .frame-wrap canvas { width: 100%; height: 100%; image-rendering: pixelated; }
-  .frame-wrap .no-signal { color: #333; font-size: 12px; }
-  .frame-wrap video { width: 100%; height: 100%; object-fit: contain; background: #000; }
-  .media-controls { display: flex; gap: 6px; align-items: center; display:none; }
-  .media-controls .ts { font-size: 11px; color: #666; font-family: monospace; }
-  .mel-wrap { height: 40px; background: #0a0a12; border: 1px solid #1a1a24; border-radius: 5px; overflow: hidden; display:none; }
-  .mel-wrap canvas { width: 100%; height: 100%; }
-  .brain-text { background: #0e0e16; border: 1px solid #1a1a24; border-radius: 5px; padding: 8px 10px; font-size: 13px; color: #9bf; min-height: 36px; font-style: italic; }
-  .brain-text:empty::after { content: 'waiting for input...'; color: #333; font-style: italic; }
-  /* ── Brain Activity Viz ────────────────────────────── */
-  .activity-canvas-wrap { position: relative; background: #06060c; border-radius: 8px; border: 1px solid #1a1a24; overflow: hidden; height: 320px; }
-  .activity-canvas-wrap canvas { width: 100%; height: 100%; }
-  .activity-legend { position: absolute; bottom: 6px; left: 8px; font-size: 9px; color: #444; font-family: monospace; }
-  .timeline-wrap { height: 64px; background: #06060c; border-radius: 6px; border: 1px solid #1a1a24; overflow: hidden; }
-  .timeline-wrap canvas { width: 100%; height: 100%; }
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>rustBrain Conversational Memory Core</title>
+  <style>
+    :root {
+      --bg: #f4efe4;
+      --panel: rgba(255, 251, 243, 0.94);
+      --panel-strong: rgba(246, 238, 222, 0.98);
+      --ink: #1f2721;
+      --muted: #5a6458;
+      --line: rgba(31, 39, 33, 0.12);
+      --accent: #0e6b5c;
+      --accent-strong: #0b4a40;
+      --warn: #9d4f2e;
+      --shadow: 0 22px 60px rgba(57, 48, 28, 0.14);
+    }
 
-  /* ── Chat ───────────────────────────────────────────── */
-  .chat-box { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 4px 0; min-height: 60px; max-height: 260px; }
-  .msg { padding: 6px 10px; border-radius: 6px; max-width: 85%; font-size: 13px; line-height: 1.4; }
-  .msg.user { background: #1a3a6a; color: #bcd; align-self: flex-end; }
-  .msg.brain { background: #14141e; color: #aaa; align-self: flex-start; border: 1px solid #222; }
-  .chat-input { display: flex; gap: 6px; margin-top: 6px; }
-  .chat-input input { flex: 1; padding: 8px 12px; border-radius: 6px; border: 1px solid #2a2a3a; background: #14141e; color: #ccc; font-size: 13px; }
-  /* ── Diagnostics ───────────────────────────────────── */
-  .dg { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 11px; font-family: monospace; }
-  .dg .l { color: #555; }
-  .dg .v { color: #8bf; text-align: right; }
-  .dg .v.g { color: #6c8; }
-  .dg .v.w { color: #fa5; }
-  .dg .v.b { color: #f66; }
-  .dsep { margin: 8px 0 6px 0; border-top: 1px solid #1a1a24; padding-top: 6px; }
-  .dsep-title { font-size: 10px; color: #4a7a9f; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px; }
-  .neuro-row { display: flex; align-items: center; gap: 4px; margin: 2px 0; }
-  .neuro-name { font-size: 10px; width: 24px; color: #666; font-family: monospace; }
-  .neuro-track { flex: 1; height: 8px; background: #14141e; border-radius: 3px; overflow: hidden; }
-  .neuro-bar { height: 100%; border-radius: 2px; transition: width .3s; }
-  .neuro-bar.da { background: #4a8a4a; }
-  .neuro-bar.ach { background: #4a4a8a; }
-  .neuro-bar.ne { background: #8a4a4a; }
-  .neuro-bar.ht { background: #7a7a4a; }
-  .neuro-num { font-size: 10px; width: 28px; text-align: right; color: #555; font-family: monospace; }
-  .top-nodes { font-size: 10px; font-family: monospace; color: #555; max-height: 150px; overflow-y: auto; }
-  .top-nodes div { padding: 1px 0; display: flex; justify-content: space-between; }
-  .top-nodes .t { color: #8af; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .top-nodes .s { color: #5a8; }
-  /* ── YouTube list ──────────────────────────────────── */
-  .yt-channel { margin-bottom: 6px; border: 1px solid #1a2a3a; border-radius: 4px; padding: 4px; background: #0c0c16; }
-  .yt-channel-header { display: flex; align-items: center; gap: 6px; padding: 2px 0 4px; border-bottom: 1px solid #1a2a3a; margin-bottom: 2px; }
-  .yt-channel-name { flex: 1; color: #7af; font-size: 11px; font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .yt-more-btn { padding: 3px 8px; font-size: 10px; border-radius: 3px; border: none; cursor: pointer; background: #1a4a2a; color: #8f8; font-weight: bold; }
-  .yt-more-btn:hover { background: #2a6a3a; }
-  .yt-entry { display: flex; align-items: center; gap: 4px; padding: 3px 0; border-bottom: 1px solid #14141e; font-size: 11px; }
-  .yt-entry span { flex: 1; color: #8af; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .yt-entry button { padding: 2px 6px; font-size: 10px; border-radius: 3px; border: none; cursor: pointer; }
-  .yt-feed-btn { background: #1a3a6a; color: #9cf; }
-  .yt-del-btn { background: #3a1a1a; color: #f99; }
-  /* ── Imagination (cross-modal recall) ──────────────── */
-  .imagination { font-size: 10px; font-family: monospace; color: #555; margin-top: 4px; padding: 4px 6px; background: #0a0a12; border: 1px solid #1a1a24; border-radius: 5px; max-height: 80px; overflow-y: auto; }
-  .imagination .label { color: #4a7aaa; font-size: 9px; text-transform: uppercase; letter-spacing: 1px; }
-  .imagination .aud-tag { color: #6ab; }
-  .imagination .vid-tag { color: #b6a; }
-  .msg.brain .speak-indicator { font-size: 10px; color: #5a5; margin-left: 6px; }
-  /* ── Delay ─────────────────────────────────────────── */
-  .delay-row { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #666; }
-  .delay-row input[type="range"] { flex: 1; accent-color: #4a7aaa; height: 4px; }
-  /* ── Tuning Drawer ─────────────────────────────────── */
-  .tune-btn { background: none; border: none; cursor: pointer; font-size: 18px; color: #666; padding: 4px 8px; border-radius: 4px; transition: color .15s, background .15s; }
-  .tune-btn:hover { color: #7af; background: #1a1a2a; }
-  .tune-btn.active { color: #7af; }
-  .tune-overlay { position: fixed; top: 0; left: -440px; width: 420px; height: 100vh; background: #0c0c14; border-right: 1px solid #222; z-index: 1000; display: flex; flex-direction: column; transition: left .25s ease; box-shadow: 4px 0 20px rgba(0,0,0,.5); }
-  .tune-overlay.open { left: 0; }
-  .tune-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid #222; flex-shrink: 0; }
-  .tune-header h3 { font-size: 14px; color: #7af; font-weight: 600; }
-  .tune-header-btns { display: flex; gap: 6px; }
-  .tune-header-btns button { font-size: 11px; padding: 4px 10px; }
-  .tune-body { flex: 1; overflow-y: auto; padding: 8px 12px; }
-  .tune-cat { margin-bottom: 6px; }
-  .tune-cat-hdr { display: flex; align-items: center; cursor: pointer; padding: 6px 8px; background: #10101a; border-radius: 5px; border: 1px solid #1a1a24; user-select: none; }
-  .tune-cat-hdr:hover { background: #14142a; }
-  .tune-cat-arrow { font-size: 10px; color: #555; margin-right: 8px; transition: transform .15s; }
-  .tune-cat-hdr.open .tune-cat-arrow { transform: rotate(90deg); }
-  .tune-cat-name { font-size: 11px; color: #5a8abf; text-transform: uppercase; letter-spacing: 1px; }
-  .tune-cat-count { font-size: 10px; color: #444; margin-left: auto; font-family: monospace; }
-  .tune-cat-body { display: none; padding: 6px 4px 2px; }
-  .tune-cat-hdr.open + .tune-cat-body { display: block; }
-  .tune-param { display: flex; align-items: center; gap: 6px; padding: 4px 4px; border-bottom: 1px solid #1a1a24; position: relative; }
-  .tune-param:last-child { border-bottom: none; }
-  .tune-param-name { font-size: 11px; color: #888; font-family: monospace; width: 145px; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: help; }
-  .tune-param-slider { flex: 1; accent-color: #4a7aaa; height: 4px; }
-  .tune-param-val { font-size: 11px; color: #8bf; font-family: monospace; width: 60px; text-align: right; flex-shrink: 0; }
-  .tune-param.modified .tune-param-name { color: #fa5; }
-  .tune-param.modified .tune-param-val { color: #fa5; }
-  .tune-param.derived { opacity: 0.6; }
-  .tune-param.derived .tune-param-slider { pointer-events: none; accent-color: #555; }
-  .tune-param.derived .tune-param-val { color: #6a8; }
-  .tune-param.derived .tune-param-name::before { content: '\1F512 '; font-size: 9px; }
-  .tune-cat-eq > .tune-cat-hdr { border-color: #2a4a3a; background: #0e1a14; }
-  .tune-cat-eq > .tune-cat-hdr .tune-cat-name { color: #5bca8a; }
-  .tune-cat-derived > .tune-cat-hdr { border-color: #2a2a3a; background: #0e0e18; }
-  .tune-cat-derived > .tune-cat-hdr .tune-cat-name { color: #6a8; }
-  .tune-tooltip { position: fixed; max-width: 280px; padding: 8px 12px; background: #1a1a2a; border: 1px solid #3a3a5a; border-radius: 6px; font-size: 11px; color: #bbb; line-height: 1.5; z-index: 2000; pointer-events: none; box-shadow: 0 4px 16px rgba(0,0,0,.5); }
-  .tune-tooltip .tt-name { color: #7af; font-weight: 600; margin-bottom: 4px; font-family: monospace; }
-  .tune-tooltip .tt-range { color: #666; margin-top: 4px; font-family: monospace; font-size: 10px; }
+    * { box-sizing: border-box; }
 
-  /* ── Visualization tabs ──────────────────────────── */
-  .viz-tabs { display: flex; gap: 2px; margin-bottom: 8px; }
-  .viz-tab { flex: 1; padding: 8px 12px; font-size: 11px; text-align: center; background: #0e0e16; border: 1px solid #1a1a24; border-radius: 5px 5px 0 0; color: #666; cursor: pointer; transition: all .15s; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
-  .viz-tab:hover { background: #12121e; color: #888; }
-  .viz-tab.active { background: #1a2a3a; border-color: #2a4a6a; color: #7af; }
-  .viz-content { position: relative; background: #06060c; border-radius: 0 0 8px 8px; border: 1px solid #1a1a24; overflow: hidden; height: 288px; }
-  .viz-panel { display: none; width: 100%; height: 100%; }
-  .viz-panel.active { display: block; }
-  .viz-panel canvas { width: 100%; height: 100%; display: block; }
-</style>
-<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/controls/OrbitControls.js"></script>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at top left, rgba(14, 107, 92, 0.12), transparent 32%),
+        radial-gradient(circle at top right, rgba(157, 79, 46, 0.10), transparent 24%),
+        linear-gradient(160deg, var(--bg) 0%, #f8f3e8 55%, #e8deca 100%);
+    }
+
+    main {
+      width: min(1120px, calc(100vw - 32px));
+      margin: 0 auto;
+      padding: 28px 0 44px;
+    }
+
+    .hero,
+    .shell,
+    .split,
+    .metric-grid {
+      display: grid;
+      gap: 16px;
+    }
+
+    .hero {
+      grid-template-columns: 1.15fr 0.85fr;
+      margin-bottom: 18px;
+    }
+
+    .shell {
+      grid-template-columns: minmax(0, 1.05fr) minmax(320px, 0.95fr);
+    }
+
+    .split,
+    .metric-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .stack {
+      display: grid;
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(14px);
+    }
+
+    .hero-copy,
+    .hero-metrics,
+    .panel {
+      padding: 22px;
+    }
+
+    .hero-copy {
+      background: linear-gradient(135deg, rgba(255, 251, 243, 0.97), rgba(238, 229, 209, 0.88));
+    }
+
+    .hero-copy h1 {
+      margin: 0 0 10px;
+      font-size: clamp(2.2rem, 5vw, 4rem);
+      line-height: 0.95;
+      letter-spacing: -0.05em;
+      font-family: "Aptos Display", "Trebuchet MS", sans-serif;
+    }
+
+    .hero-copy p,
+    .panel-header p,
+    .note,
+    .status-line {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .hero-metrics {
+      background: linear-gradient(180deg, var(--panel-strong), var(--panel));
+      align-content: start;
+      display: grid;
+      gap: 12px;
+    }
+
+    .panel {
+      display: grid;
+      gap: 14px;
+    }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: baseline;
+    }
+
+    .panel-title,
+    .hero-metrics h2 {
+      margin: 0;
+      font-size: 0.82rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .metric {
+      padding: 14px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.48);
+      border: 1px solid rgba(31, 39, 33, 0.08);
+    }
+
+    .metric label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 0.72rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .metric strong {
+      font-size: 1.35rem;
+      font-weight: 700;
+    }
+
+    textarea,
+    select,
+    input[type="number"] {
+      width: 100%;
+      border: 1px solid rgba(31, 39, 33, 0.14);
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.72);
+      color: var(--ink);
+      font: inherit;
+      padding: 14px 16px;
+    }
+
+    textarea {
+      min-height: 160px;
+      resize: vertical;
+      line-height: 1.5;
+    }
+
+    textarea:focus,
+    select:focus,
+    input:focus {
+      outline: none;
+      border-color: rgba(14, 107, 92, 0.55);
+    }
+
+    .button-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    button {
+      appearance: none;
+      border: 0;
+      border-radius: 999px;
+      padding: 11px 18px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 140ms ease, opacity 140ms ease;
+    }
+
+    button:hover { transform: translateY(-1px); }
+    button:disabled { opacity: 0.55; cursor: default; transform: none; }
+
+    .primary { background: var(--accent); color: #f3f7f4; }
+    .secondary { background: rgba(14, 107, 92, 0.12); color: var(--accent-strong); }
+    .danger { background: rgba(157, 79, 46, 0.14); color: var(--warn); }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 11px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      background: rgba(14, 107, 92, 0.10);
+      color: var(--accent-strong);
+    }
+
+    .pill.warn {
+      background: rgba(157, 79, 46, 0.12);
+      color: var(--warn);
+    }
+
+    .readout,
+    li {
+      padding: 14px 16px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.58);
+      border: 1px solid rgba(31, 39, 33, 0.08);
+      line-height: 1.55;
+    }
+
+    .readout {
+      min-height: 92px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 10px;
+    }
+
+    @media (max-width: 960px) {
+      .hero,
+      .shell,
+      .split,
+      .metric-grid {
+        grid-template-columns: 1fr;
+      }
+
+      main {
+        width: min(100vw - 20px, 1120px);
+        padding-top: 20px;
+      }
+    }
+  </style>
 </head>
 <body>
+  <main>
+    <section class="hero">
+      <article class="card hero-copy">
+        <h1>rustBrain<br />memory core</h1>
+        <p>
+          Feed turns into the text substrate, let local sequence plasticity and abstraction shape the
+          state, and inspect the context traces that survive. The surface is intentionally reduced to
+          the pieces that still serve adaptive conversational memory.
+        </p>
+      </article>
+      <aside class="card hero-metrics">
+        <h2>Runtime state</h2>
+        <div class="metric-grid">
+          <div class="metric"><label>Tick</label><strong id="metric-tick">0</strong></div>
+          <div class="metric"><label>Active</label><strong id="metric-active">0</strong></div>
+          <div class="metric"><label>Nodes</label><strong id="metric-nodes">0</strong></div>
+          <div class="metric"><label>Context items</label><strong id="metric-context">0</strong></div>
+        </div>
+        <p class="status-line" id="status-line">Polling memory state.</p>
+      </aside>
+    </section>
 
-<header>
-  <h1>CadenGraph v6</h1>
-  <span class="badge awake" id="brain-state">Awake</span>
-  <div class="hdr-stats">
-    Nodes <span id="st-nodes">0</span>
-    Active <span id="st-active">0</span>
-    Tick <span id="st-tick">0</span>
-    Queue <span id="st-queue">0</span>
-  </div>
-  <button class="tune-btn" id="tune-toggle" onclick="toggleTuneDrawer()" title="Tune brain parameters">&#9881;</button>
-</header>
+    <section class="shell">
+      <div class="stack">
+        <article class="card panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Inject text</h2>
+              <p>Send a sentence or turn through the same text path used by books and chat.</p>
+            </div>
+            <span class="pill" id="input-result">idle</span>
+          </div>
+          <textarea id="input-text" placeholder="Type a sentence or paste a short paragraph."></textarea>
+          <div class="button-row">
+            <button class="primary" id="send-button">Feed sentence</button>
+          </div>
+        </article>
 
-<div class="main">
-  <!-- ═══ LEFT: TRAINING INPUT ═══ -->
-  <div class="col col-left">
-    <h2>Training Input</h2>
+        <article class="card panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Book feed</h2>
+              <p>Stream cleaned book sentences through the same minimal text pipeline.</p>
+            </div>
+            <span class="pill" id="feed-status">ready</span>
+          </div>
+          <div class="split">
+            <div>
+              <label class="note" for="book-select">Source book</label>
+              <select id="book-select"></select>
+            </div>
+            <div>
+              <label class="note" for="book-limit">Sentence cap</label>
+              <input id="book-limit" type="number" min="1" max="5000" value="120" />
+            </div>
+          </div>
+          <div class="button-row">
+            <button class="primary" id="feed-button">Feed selected book</button>
+            <button class="danger" id="stop-button">Stop feed</button>
+          </div>
+          <p class="note" id="feed-note">Books load from books/cleaned_books.</p>
+        </article>
 
-    <!-- Books -->
-    <div class="card">
-      <div class="card-title">Books</div>
-      <div class="row">
-        <select id="book-select"><option value="">-- select book --</option></select>
-        <button onclick="loadBooks()">Refresh</button>
-      </div>
-      <div class="row">
-        <button id="btn-feed" class="btn-pri" onclick="startFeed()" disabled>Feed</button>
-        <button id="btn-stop" class="btn-del" onclick="stopFeed()" disabled>Stop</button>
-      </div>
-      <div class="progress">
-        <div class="progress-fill" id="progress-bar" style="width:0%"></div>
-        <div class="progress-label" id="progress-text">Ready</div>
-      </div>
-      <div class="row">
-        <label class="upload-label">
-          Upload (.txt / .pdf)
-          <input type="file" id="file-input" accept=".txt,.pdf" onchange="uploadBook(this)">
-        </label>
-        <span class="status-text" id="upload-status"></span>
-      </div>
-      <div style="font-size:11px;color:#666;margin-top:2px;" id="pace-display">pace: --</div>
-    </div>
-
-    <!-- Media Upload (hidden — text-only mode) -->
-    <div class="card" style="display:none;">
-      <div class="card-title">Media File</div>
-      <div class="row">
-        <label class="upload-label" style="flex:1;">
-          Feed video (.mp4 / .mkv / .webm)
-          <input type="file" id="media-input" accept=".mp4,.mkv,.webm,.avi,.mov" onchange="uploadMedia(this)">
-        </label>
-      </div>
-      <div class="status-text" id="media-status"></div>
-    </div>
-
-    <!-- YouTube (hidden — text-only mode) -->
-    <div class="card" style="display:none;">
-      <div class="card-title">YouTube</div>
-      <div class="row">
-        <input id="yt-url-input" type="url" placeholder="Paste URL..." onkeydown="if(event.key==='Enter')addYoutubeUrl()">
-        <button class="btn-pri" onclick="addYoutubeUrl()">Add</button>
-      </div>
-      <div class="status-text" id="yt-add-status"></div>
-      <div id="yt-list" style="max-height:160px;overflow-y:auto;margin-top:4px;"></div>
-    </div>
-
-    <!-- Controls -->
-    <div class="card">
-      <div class="card-title">Controls</div>
-      <div class="row">
-        <button id="btn-stop-training" class="btn-del" onclick="stopAllTraining()" style="flex:1;font-weight:bold;font-size:14px;padding:8px 0;">Stop Training</button>
-      </div>
-      <div class="row">
-        <button id="btn-autoplay" class="btn-toggle" onclick="toggleAutoplay()">Autoplay OFF</button>
-        <button id="btn-autoread" class="btn-toggle" onclick="toggleAutoRead()">Auto-read OFF</button>
-      </div>
-      <div class="row">
-        <button onclick="fetch('/sleep',{method:'POST'})" style="flex:1;">Manual Sleep</button>
-      </div>
-    </div>
-
-    <!-- Feed Log -->
-    <div class="feed-log" id="feed-log" style="flex:1;"></div>
-  </div>
-
-  <!-- ═══ CENTER: BRAIN VIEW ═══ -->
-  <div class="col col-center">
-    <h2>Brain Activity</h2>
-
-    <!-- Visualization tabs — constellation, heatmap, graph, raster -->
-    <div class="viz-tabs">
-      <div class="viz-tab active" data-panel="activity" onclick="switchVizTab('activity')">Activity</div>
-      <div class="viz-tab" data-panel="heatmap" onclick="switchVizTab('heatmap')">Heatmap</div>
-      <div class="viz-tab" data-panel="graph" onclick="switchVizTab('graph')">Clusters</div>
-      <div class="viz-tab" data-panel="raster" onclick="switchVizTab('raster')">Raster</div>
-    </div>
-
-    <div class="viz-content">
-      <!-- Activity: original neural constellation -->
-      <div class="viz-panel active" id="panel-activity">
-        <canvas id="activity-canvas"></canvas>
-        <div class="activity-legend" id="activity-legend" style="position:absolute;bottom:6px;left:8px;font-size:10px;color:#666;">0 active concepts</div>
+        <article class="card panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Current sensory text</h2>
+              <p>Latest sentence observed by the network.</p>
+            </div>
+          </div>
+          <div class="readout" id="sensory-readout">Waiting for input.</div>
+        </article>
       </div>
 
-      <!-- Heatmap: 64×64 grid of LSH columns -->
-      <div class="viz-panel" id="panel-heatmap">
-        <canvas id="heatmap-canvas"></canvas>
+      <div class="stack">
+        <article class="card panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Recent context</h2>
+              <p>Text fragments currently surviving as the most salient memory traces.</p>
+            </div>
+          </div>
+          <ul id="context-list"></ul>
+        </article>
       </div>
+    </section>
+  </main>
 
-      <!-- Graph: Three.js 3D cluster visualization -->
-      <div class="viz-panel" id="panel-graph">
-        <div id="graph-container" style="width:100%;height:100%;"></div>
-      </div>
+  <script>
+    const API = '';
+    const state = {
+      feeding: false,
+      stopRequested: false,
+      books: [],
+    };
 
-      <!-- Raster: spike time × neuron plot -->
-      <div class="viz-panel" id="panel-raster">
-        <canvas id="raster-canvas"></canvas>
-      </div>
-    </div>
+    const els = {
+      inputText: document.getElementById('input-text'),
+      inputResult: document.getElementById('input-result'),
+      sendButton: document.getElementById('send-button'),
+      sensoryReadout: document.getElementById('sensory-readout'),
+      feedButton: document.getElementById('feed-button'),
+      stopButton: document.getElementById('stop-button'),
+      feedStatus: document.getElementById('feed-status'),
+      feedNote: document.getElementById('feed-note'),
+      bookSelect: document.getElementById('book-select'),
+      bookLimit: document.getElementById('book-limit'),
+      statusLine: document.getElementById('status-line'),
+      metricTick: document.getElementById('metric-tick'),
+      metricActive: document.getElementById('metric-active'),
+      metricNodes: document.getElementById('metric-nodes'),
+      metricContext: document.getElementById('metric-context'),
+      contextList: document.getElementById('context-list'),
+    };
 
-    <!-- Activity timeline — scrolling firing rate + active count -->
-    <div class="timeline-wrap">
-      <canvas id="timeline-canvas"></canvas>
-    </div>
+    function setPill(element, text, warn = false) {
+      element.textContent = text;
+      element.className = warn ? 'pill warn' : 'pill';
+    }
 
-    <!-- Current text being processed -->
-    <div class="brain-text" id="brain-text"></div>
-
-    <!-- Hidden media elements (kept for API compatibility) -->
-    <div style="display:none;">
-      <div class="frame-wrap" id="frame-wrap">
-        <canvas id="frame-canvas" width="320" height="240"></canvas>
-        <span class="no-signal" id="no-signal">No media input</span>
-        <video id="media-player" style="display:none;" preload="auto"></video>
-      </div>
-      <div class="media-controls">
-        <button id="btn-mute" onclick="toggleMute()" style="width:80px;">Mute</button>
-        <span class="ts" id="media-ts">--:--</span>
-        <span class="status-text" id="media-state" style="margin-left:auto;"></span>
-      </div>
-      <div class="mel-wrap"><canvas id="mel-canvas"></canvas></div>
-      <div class="imagination" id="imagination" style="display:none;">
-        <span class="label">Cross-modal recall</span>
-        <div id="imagination-content"></div>
-      </div>
-    </div>
-
-    <!-- Chat -->
-    <div style="margin-top:12px;display:flex;flex-direction:column;flex:1;">
-      <h2>Chat</h2>
-      <div class="chat-box" id="chat-messages"></div>
-      <div class="chat-input">
-        <input id="chat-input" placeholder="Say something to the brain..." onkeydown="if(event.key==='Enter')sendChat()">
-        <button class="btn-pri" onclick="sendChat()">Send</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ═══ RIGHT: DIAGNOSTICS ═══ -->
-  <div class="col col-right">
-    <h2>Diagnostics</h2>
-
-    <div class="dg">
-      <span class="l">Tick</span><span class="v" id="d-tick">-</span>
-      <span class="l">Nodes</span><span class="v" id="d-nodes">-</span>
-      <span class="l">Active</span><span class="v" id="d-active">-</span>
-      <span class="l">Queue</span><span class="v" id="d-queue">-</span>
-    </div>
-
-    <div class="dsep">
-      <div class="dsep-title">Neuromodulators</div>
-      <div class="neuro-row">
-        <span class="neuro-name">DA</span>
-        <div class="neuro-track"><div class="neuro-bar da" id="bar-da" style="width:10%"></div></div>
-        <span class="neuro-num" id="val-da">0.10</span>
-      </div>
-      <div class="neuro-row">
-        <span class="neuro-name">ACh</span>
-        <div class="neuro-track"><div class="neuro-bar ach" id="bar-ach" style="width:10%"></div></div>
-        <span class="neuro-num" id="val-ach">0.10</span>
-      </div>
-      <div class="neuro-row">
-        <span class="neuro-name">NE</span>
-        <div class="neuro-track"><div class="neuro-bar ne" id="bar-ne" style="width:10%"></div></div>
-        <span class="neuro-num" id="val-ne">0.10</span>
-      </div>
-      <div class="neuro-row">
-        <span class="neuro-name">5HT</span>
-        <div class="neuro-track"><div class="neuro-bar ht" id="bar-ht" style="width:50%"></div></div>
-        <span class="neuro-num" id="val-ht">0.50</span>
-      </div>
-    </div>
-
-    <div class="dsep">
-      <div class="dsep-title">Learning</div>
-      <div class="dg">
-        <span class="l">Sentences fed</span><span class="v" id="d-sentences">-</span>
-        <span class="l">Words fed</span><span class="v" id="d-words">-</span>
-        <span class="l">Unique features</span><span class="v" id="d-unique">-</span>
-      </div>
-    </div>
-
-    <div class="dsep">
-      <div class="dsep-title">Network Health</div>
-      <div class="dg">
-        <span class="l">Firing rate</span><span class="v" id="d-rate">-</span>
-        <span class="l">Recently fired</span><span class="v" id="d-fired">-</span>
-        <span class="l">Total edges</span><span class="v" id="d-edges">-</span>
-        <span class="l">Avg edges/node</span><span class="v" id="d-avg-edges">-</span>
-        <span class="l">Avg weight</span><span class="v" id="d-avg-weight">-</span>
-        <span class="l">Orphans</span><span class="v" id="d-orphans">-</span>
-        <span class="l">Dead nodes</span><span class="v" id="d-dead">-</span>
-        <span class="l">Inhibitory</span><span class="v" id="d-inhibitory">-</span>
-      </div>
-    </div>
-
-    <div class="dsep">
-      <div class="dsep-title">Physics Dynamics</div>
-      <div class="dg">
-        <span class="l">Branching ratio</span><span class="v" id="d-branching">-</span>
-        <span class="l">LTP / LTD</span><span class="v" id="d-ltp-ltd">-</span>
-        <span class="l">Prop energy</span><span class="v" id="d-prop-energy">-</span>
-        <span class="l">WTA / fired</span><span class="v" id="d-wta-ratio">-</span>
-        <span class="l">New edges</span><span class="v" id="d-new-edges">-</span>
-        <span class="l">Evictions</span><span class="v" id="d-evictions">-</span>
-      </div>
-    </div>
-
-    <div class="dsep">
-      <div class="dsep-title">Equilibrium State</div>
-      <div class="dg">
-        <span class="l">Threshold</span><span class="v" id="d-threshold">-</span>
-        <span class="l">LTP rate</span><span class="v" id="d-ltp-rate">-</span>
-        <span class="l">LTD rate</span><span class="v" id="d-ltd-rate">-</span>
-        <span class="l">Noise amp</span><span class="v" id="d-noise">-</span>
-        <span class="l">Input str</span><span class="v" id="d-input-str">-</span>
-      </div>
-    </div>
-
-    <div class="dsep">
-      <div class="dsep-title">Sleep Pressure</div>
-      <div class="progress" style="height:16px;">
-        <div class="progress-fill" id="sleep-bar" style="width:0%;background:linear-gradient(90deg,#2a3a5a,#5a3a8a);"></div>
-        <div class="progress-label" id="sleep-label" style="font-size:10px;">0.0 / 50</div>
-      </div>
-    </div>
-
-    <div class="dsep">
-      <div class="dsep-title">Soma Distribution</div>
-      <div class="dg">
-        <span class="l">Mean (active)</span><span class="v" id="d-soma-mean">-</span>
-        <span class="l">P90</span><span class="v" id="d-soma-p90">-</span>
-        <span class="l">Min / Max</span><span class="v" id="d-soma-range">-</span>
-      </div>
-    </div>
-
-    <div class="dsep">
-      <div class="dsep-title">Top Active Nodes</div>
-      <div class="top-nodes" id="d-top-nodes"></div>
-    </div>
-
-    <div class="dsep" style="text-align:center;">
-      <button class="btn-pri" id="btn-snapshot" onclick="copySnapshot()" style="width:100%;">Copy Snapshot</button>
-      <div class="status-text" id="snapshot-status" style="margin-top:3px;"></div>
-    </div>
-  </div>
-<!-- ═══ TUNING DRAWER ═══ -->
-<div class="tune-overlay" id="tune-drawer">
-  <div class="tune-header">
-    <h3>&#9881; Brain Parameters</h3>
-    <div class="tune-header-btns">
-      <button class="btn-pri" onclick="resetAllParams()">Reset All</button>
-      <button class="btn-pri" onclick="saveConfig()">Save</button>
-      <button onclick="toggleTuneDrawer()">&#x2715;</button>
-    </div>
-  </div>
-  <div class="tune-body" id="tune-body"></div>
-</div>
-<div class="tune-tooltip" id="tune-tooltip" style="display:none"></div>
-
-<script>
-// ── Tuning drawer logic ──────────────────────────────────────────────
-let tuneParams = [];
-let tuneDebounce = null;
-const tuneTooltipEl = document.getElementById('tune-tooltip');
-
-function toggleTuneDrawer() {
-  const d = document.getElementById('tune-drawer');
-  const btn = document.getElementById('tune-toggle');
-  d.classList.toggle('open');
-  btn.classList.toggle('active');
-  if (d.classList.contains('open') && tuneParams.length === 0) loadTuneParams();
-}
-
-async function loadTuneParams() {
-  try {
-    const r = await fetch('/api/config');
-    if (!r.ok) return;
-    tuneParams = await r.json();
-    renderTuneDrawer();
-  } catch(e) { console.error('config load error', e); }
-}
-
-function renderTuneDrawer() {
-  const body = document.getElementById('tune-body');
-  const cats = {};
-  const catOrder = [];
-  for (const p of tuneParams) {
-    if (!cats[p.category]) { cats[p.category] = []; catOrder.push(p.category); }
-    cats[p.category].push(p);
-  }
-  let html = '';
-  for (const cat of catOrder) {
-    const params = cats[cat];
-    const isEquilibrium = cat === 'Equilibrium';
-    const openClass = isEquilibrium ? ' open' : '';
-    const isDerived = cat.indexOf('Derived') === 0;
-    const catClass = isDerived ? ' tune-cat-derived' : (isEquilibrium ? ' tune-cat-eq' : '');
-    html += '<div class="tune-cat' + catClass + '">';
-    html += '<div class="tune-cat-hdr' + openClass + '" onclick="this.classList.toggle(\'open\')">';
-    html += '<span class="tune-cat-arrow">&#9654;</span>';
-    html += '<span class="tune-cat-name">' + esc(cat) + '</span>';
-    html += '<span class="tune-cat-count">' + params.length + '</span>';
-    html += '</div>';
-    html += '<div class="tune-cat-body">';
-    for (const p of params) {
-      const isModified = Math.abs(p.value - p.default) > (p.step * 0.01);
-      const modClass = isModified ? ' modified' : '';
-      const displayVal = formatTuneVal(p);
-      if (p.kind === 'bool') {
-        const onClass = p.value > 0.5 ? ' on' : '';
-        html += '<div class="tune-param' + modClass + '" data-name="' + esc(p.name) + '">';
-        html += '<span class="tune-param-name" data-desc="' + esc(p.description) + '" data-pname="' + esc(p.name) + '" data-range="on / off">' + esc(p.name) + '</span>';
-        html += '<button class="btn-toggle' + onClass + '" onclick="toggleBoolParam(\'' + esc(p.name) + '\', this)">' + (p.value > 0.5 ? 'ON' : 'OFF') + '</button>';
-        html += '</div>';
-      } else {
-        const derivedClass = p.derived ? ' derived' : '';
-        html += '<div class="tune-param' + modClass + derivedClass + '" data-name="' + esc(p.name) + '">';
-        html += '<span class="tune-param-name" data-desc="' + esc(p.description) + '" data-pname="' + esc(p.name) + '" data-range="' + p.min + ' .. ' + p.max + ' (step ' + p.step + ')">' + esc(p.name) + '</span>';
-        html += '<input class="tune-param-slider" type="range" min="' + p.min + '" max="' + p.max + '" step="' + p.step + '" value="' + p.value + '"' + (p.derived ? ' disabled' : ' oninput="onTuneSlider(\'' + esc(p.name) + '\', this.value, this)"') + '>';
-        html += '<span class="tune-param-val" id="tv-' + esc(p.name) + '">' + displayVal + '</span>';
-        html += '</div>';
+    async function postJson(path, body) {
+      const response = await fetch(API + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.message || response.statusText || 'request failed');
       }
+      return payload;
     }
-    html += '</div></div>';
-  }
-  body.innerHTML = html;
 
-  body.querySelectorAll('.tune-param-name').forEach(function(el) {
-    el.addEventListener('mouseenter', showTuneTooltip);
-    el.addEventListener('mousemove', moveTuneTooltip);
-    el.addEventListener('mouseleave', hideTuneTooltip);
-  });
-}
-
-function formatTuneVal(p) {
-  if (p.kind === 'bool') return p.value > 0.5 ? 'ON' : 'OFF';
-  if (p.kind === 'usize' || p.kind === 'u32') return Math.round(p.value).toString();
-  if (p.step < 0.001) return p.value.toFixed(4);
-  if (p.step < 0.01) return p.value.toFixed(3);
-  if (p.step < 0.1) return p.value.toFixed(2);
-  return p.value.toFixed(1);
-}
-
-function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-
-function onTuneSlider(name, rawVal, slider) {
-  var val = parseFloat(rawVal);
-  var valEl = document.getElementById('tv-' + name);
-  var p = tuneParams.find(function(x) { return x.name === name; });
-  if (p) p.value = val;
-  if (valEl && p) valEl.textContent = formatTuneVal(p);
-  var row = slider.closest('.tune-param');
-  if (row && p) {
-    var isModified = Math.abs(val - p.default) > (p.step * 0.01);
-    row.classList.toggle('modified', isModified);
-  }
-  clearTimeout(tuneDebounce);
-  tuneDebounce = setTimeout(function() { sendTuneUpdate(name, val); }, 150);
-}
-
-function toggleBoolParam(name, btn) {
-  var p = tuneParams.find(function(x) { return x.name === name; });
-  if (!p) return;
-  p.value = p.value > 0.5 ? 0 : 1;
-  btn.textContent = p.value > 0.5 ? 'ON' : 'OFF';
-  btn.classList.toggle('on', p.value > 0.5);
-  var row = btn.closest('.tune-param');
-  if (row) row.classList.toggle('modified', Math.abs(p.value - p.default) > 0.01);
-  sendTuneUpdate(name, p.value);
-}
-
-async function sendTuneUpdate(name, value) {
-  try {
-    var body = {};
-    body[name] = value;
-    await fetch('/api/config', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(body),
-    });
-  } catch(e) { console.error('config update error', e); }
-}
-
-async function resetAllParams() {
-  try {
-    await fetch('/api/config/reset', { method: 'POST' });
-    tuneParams = [];
-    await loadTuneParams();
-  } catch(e) { console.error('reset error', e); }
-}
-
-// Periodically refresh derived param values displayed in the drawer
-setInterval(async function() {
-  if (tuneParams.length === 0) return;
-  var drawer = document.getElementById('tune-drawer');
-  if (!drawer || !drawer.classList.contains('open')) return;
-  try {
-    var r = await fetch('/api/config');
-    if (!r.ok) return;
-    var fresh = await r.json();
-    for (var fp of fresh) {
-      if (!fp.derived) continue;
-      var p = tuneParams.find(function(x) { return x.name === fp.name; });
-      if (!p) continue;
-      p.value = fp.value;
-      var valEl = document.getElementById('tv-' + p.name);
-      if (valEl) valEl.textContent = formatTuneVal(p);
-      var slider = document.querySelector('.tune-param[data-name="' + p.name + '"] .tune-param-slider');
-      if (slider) slider.value = p.value;
-    }
-  } catch(e) {}
-}, 2000);
-
-async function saveConfig() {
-  try {
-    var r = await fetch('/api/config/save', { method: 'POST' });
-    var d = await r.json();
-    alert(d.message || d.status);
-  } catch(e) { console.error('save error', e); }
-}
-
-function showTuneTooltip(e) {
-  var el = e.target;
-  var desc = el.dataset.desc || '';
-  var pname = el.dataset.pname || '';
-  var range = el.dataset.range || '';
-  if (!desc) return;
-  tuneTooltipEl.innerHTML =
-    '<div class="tt-name">' + esc(pname) + '</div>' +
-    '<div>' + esc(desc) + '</div>' +
-    '<div class="tt-range">' + esc(range) + '</div>';
-  tuneTooltipEl.style.display = 'block';
-  moveTuneTooltip(e);
-}
-
-function moveTuneTooltip(e) {
-  var tt = tuneTooltipEl;
-  var x = e.clientX + 14;
-  var y = e.clientY + 14;
-  var w = tt.offsetWidth;
-  var h = tt.offsetHeight;
-  if (x + w > window.innerWidth - 8) x = e.clientX - w - 10;
-  if (y + h > window.innerHeight - 8) y = e.clientY - h - 10;
-  tt.style.left = x + 'px';
-  tt.style.top = y + 'px';
-}
-
-function hideTuneTooltip() {
-  tuneTooltipEl.style.display = 'none';
-}
-</script>
-
-</div>
-
-<script>
-const API = '';
-let feeding = false;
-let feedAbort = null;
-let autoReading = false;
-let lastQueueDepth = 0;
-let lastDiagTick = 0;
-let lastDiag = {};
-let autoPaceDelay = 200;
-let audioMuted = false;
-const FRAME_W = 320, FRAME_H = 240;
-
-// ── Helpers ──────────────────────────────────────────────────────────
-function fmt(n) { return typeof n === 'number' ? n.toLocaleString() : String(n); }
-function fmtF(n, d) { return typeof n === 'number' ? n.toFixed(d||3) : String(n); }
-function setD(id, v, cls) {
-  const el = document.getElementById(id);
-  if (el) { el.textContent = v; el.className = 'v' + (cls ? ' '+cls : ''); }
-}
-function setNeuro(name, value) {
-  const bar = document.getElementById('bar-'+name);
-  const val = document.getElementById('val-'+name);
-  if (bar) bar.style.width = (value*100).toFixed(0)+'%';
-  if (val) val.textContent = value.toFixed(2);
-}
-
-// ── Books ────────────────────────────────────────────────────────────
-async function loadBooks() {
-  try {
-    const r = await fetch(API+'/api/books');
-    if (!r.ok) return;
-    const text = await r.text();
-    if (!text) return;
-    const books = JSON.parse(text);
-    const sel = document.getElementById('book-select');
-    const cur = sel.value;
-    sel.innerHTML = '<option value="">-- select book --</option>';
-    books.forEach(b => { const o=document.createElement('option'); o.value=b; o.textContent=b; sel.appendChild(o); });
-    if (cur) sel.value = cur;
-    document.getElementById('btn-feed').disabled = !sel.value;
-  } catch(e) { console.error('loadBooks:', e); }
-}
-document.getElementById('book-select').onchange = function() {
-  document.getElementById('btn-feed').disabled = !this.value || feeding;
-};
-
-async function uploadBook(input) {
-  const file = input.files[0]; if (!file) return;
-  const status = document.getElementById('upload-status');
-  status.textContent = 'Cleaning...';
-  try {
-    const form = new FormData(); form.append('file', file);
-    const r = await fetch(API+'/api/upload', {method:'POST', body:form});
-    if (!r.ok) throw new Error('Upload failed: '+r.status);
-    const j = await r.json();
-    if (j.status==='ok') { status.textContent=j.sentences+' sentences extracted'; await loadBooks(); document.getElementById('book-select').value=j.name; document.getElementById('btn-feed').disabled=false; }
-    else status.textContent = 'Error: '+(j.message||'failed');
-  } catch(e) { status.textContent='Error: '+e.message; }
-  input.value = '';
-}
-
-async function uploadMedia(input) {
-  const file = input.files[0]; if (!file) return;
-  const status = document.getElementById('media-status');
-  status.textContent = 'Uploading...';
-  try {
-    const form = new FormData(); form.append('file', file);
-    const r = await fetch(API+'/api/feed_media', {method:'POST', body:form});
-    if (!r.ok) throw new Error('Upload failed: '+r.status);
-    const j = await r.json();
-    status.textContent = j.message || j.status;
-  } catch(e) { status.textContent='Error: '+e.message; }
-  input.value = '';
-}
-
-// ── YouTube ──────────────────────────────────────────────────────────
-async function loadYoutubeList() {
-  try {
-    const r = await fetch(API+'/api/youtube'); if (!r.ok) return;
-    renderYoutubeList(await r.json());
-  } catch(e) {}
-}
-function renderYoutubeList(entries) {
-  const el = document.getElementById('yt-list');
-  if (!entries || entries.length===0) { el.innerHTML='<div style="color:#333;font-size:11px;padding:4px 0;">No URLs yet.</div>'; return; }
-  // Group by channel
-  const channels = {};
-  const singles = [];
-  for (const e of entries) {
-    if (e.channel_url) {
-      if (!channels[e.channel_url]) channels[e.channel_url] = [];
-      channels[e.channel_url].push(e);
-    } else {
-      singles.push(e);
-    }
-  }
-  let html = '';
-  // Render each channel group
-  for (const [ch, vids] of Object.entries(channels)) {
-    const label = ch.replace(/https?:\/\/(www\.)?youtube\.com\//,'').replace(/\/videos$/,'');
-    html += `<div class="yt-channel"><div class="yt-channel-header"><span class="yt-channel-name" title="${ch}">${label} (${vids.length})</span><button class="yt-more-btn" onclick="fetchMoreChannel('${encodeURIComponent(ch)}')">+10 More</button></div>`;
-    html += vids.map(e => `<div class="yt-entry"><span title="${e.url}">${e.title||e.url}</span><button class="yt-feed-btn" onclick="feedYoutube('${encodeURIComponent(e.url)}')">Feed</button><button class="yt-del-btn" onclick="removeYoutube('${encodeURIComponent(e.url)}')">X</button></div>`).join('');
-    html += '</div>';
-  }
-  // Render singles (no channel)
-  html += singles.map(e => `<div class="yt-entry"><span title="${e.url}">${e.title||e.url}</span><button class="yt-feed-btn" onclick="feedYoutube('${encodeURIComponent(e.url)}')">Feed</button><button class="yt-del-btn" onclick="removeYoutube('${encodeURIComponent(e.url)}')">X</button></div>`).join('');
-  el.innerHTML = html;
-}
-async function addYoutubeUrl() {
-  const input=document.getElementById('yt-url-input'), status=document.getElementById('yt-add-status');
-  const url=input.value.trim(); if(!url)return;
-  status.textContent='Fetching title...'; status.style.color='#666';
-  try {
-    const r=await fetch(API+'/api/youtube/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
-    const j=await r.json();
-    if(j.status==='ok'){
-      const isImporting = (j.title||'').toLowerCase().includes('import');
-      status.textContent='Added: '+(j.title||url);status.style.color='#5a8';input.value='';
-      await loadYoutubeList();
-      if(isImporting){
-        // Background thread is still writing — poll until count stabilizes
-        let lastCount=-1, stable=0;
-        const poll=setInterval(async()=>{
-          const r2=await fetch(API+'/api/youtube').catch(()=>null);
-          if(!r2||!r2.ok){clearInterval(poll);return;}
-          const entries=await r2.json();
-          renderYoutubeList(entries);
-          if(entries.length===lastCount){stable++;if(stable>=3){clearInterval(poll);status.textContent='Import done: '+entries.length+' videos';}}
-          else{lastCount=entries.length;stable=0;}
-        },2000);
-        setTimeout(()=>clearInterval(poll),120000); // give up after 2 min
+    async function sendSentence(sentence) {
+      const trimmed = sentence.trim();
+      if (!trimmed) {
+        setPill(els.inputResult, 'empty input', true);
+        return false;
       }
-    }
-    else if(j.status==='exists'){status.textContent='Already in list.';status.style.color='#fa5';}
-    else{status.textContent='Error: '+(j.message||j.status);status.style.color='#f66';}
-  }catch(e){status.textContent='Error: '+e.message;status.style.color='#f66';}
-}
-async function removeYoutube(eu) {
-  try{await fetch(API+'/api/youtube/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:decodeURIComponent(eu)})});await loadYoutubeList();}catch(e){}
-}
-async function feedYoutube(eu) {
-  const url=decodeURIComponent(eu), status=document.getElementById('yt-add-status');
-  status.textContent='Downloading...'; status.style.color='#7af';
-  try{
-    const r=await fetch(API+'/api/youtube/feed',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
-    const j=await r.json();
-    status.textContent=j.message||j.status; status.style.color=j.status==='ok'?'#5a8':'#f66';
-  }catch(e){status.textContent='Error: '+e.message;status.style.color='#f66';}
-}
-async function fetchMoreChannel(ech) {
-  const channel_url=decodeURIComponent(ech), status=document.getElementById('yt-add-status');
-  status.textContent='Fetching more videos...'; status.style.color='#7af';
-  try {
-    const r=await fetch(API+'/api/youtube/fetch_more',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({channel_url})});
-    const j=await r.json();
-    if(j.status==='ok'){
-      status.textContent=j.message; status.style.color='#5a8';
-      // Poll until count stabilizes
-      let lastCount=-1, stable=0;
-      const poll=setInterval(async()=>{
-        const r2=await fetch(API+'/api/youtube').catch(()=>null);
-        if(!r2||!r2.ok){clearInterval(poll);return;}
-        const entries=await r2.json();
-        renderYoutubeList(entries);
-        if(entries.length===lastCount){stable++;if(stable>=3){clearInterval(poll);status.textContent='Done: '+entries.length+' total videos';}}
-        else{lastCount=entries.length;stable=0;}
-      },2000);
-      setTimeout(()=>clearInterval(poll),120000);
-    } else {
-      status.textContent='Error: '+(j.message||j.status); status.style.color='#f66';
-    }
-  }catch(e){status.textContent='Error: '+e.message;status.style.color='#f66';}
-}
 
-// ── Toggles ──────────────────────────────────────────────────────────
-async function toggleAutoplay(){try{const r=await fetch(API+'/api/autoplay',{method:'POST'});const j=await r.json();setToggle('btn-autoplay','Autoplay',j.enabled);}catch(e){}}
-// (idle sleep toggle removed — sleep is now autonomously homeostatic)
-function setToggle(id,label,on){const b=document.getElementById(id);if(!b)return;b.textContent=label+(on?' ON':' OFF');b.classList.toggle('on',on);}
-async function fetchToggleStates(){try{const a=await fetch(API+'/api/autoplay');if(a.ok){const j=await a.json();setToggle('btn-autoplay','Autoplay',j.enabled);}}catch(e){}}
-
-// ── Self-pacing ──────────────────────────────────────────────────────
-function updateAutoPace(diag) {
-  if (!diag || diag.acetylcholine===undefined) return;
-  const ach = diag.acetylcholine;
-  const minDelay = 0;
-  const targetDelay = (1.0-ach)*1950;
-  autoPaceDelay = autoPaceDelay*0.8 + targetDelay*0.2;
-  autoPaceDelay = Math.max(minDelay, autoPaceDelay);
-  const pd = document.getElementById('pace-display');
-  if (pd) pd.textContent = 'pace: '+Math.round(autoPaceDelay)+'ms  ACh='+ach.toFixed(2);
-}
-function shouldAutoSleep() { return false; }
-
-// ── Book feed ────────────────────────────────────────────────────────
-async function startFeed() {
-  const name = document.getElementById('book-select').value;
-  if (!name || feeding) return;
-  feeding = true; feedAbort = new AbortController();
-  document.getElementById('btn-feed').disabled = true;
-  document.getElementById('btn-stop').disabled = false;
-  document.getElementById('book-select').disabled = true;
-  const log = document.getElementById('feed-log'); log.innerHTML = '';
-  try {
-    const r = await fetch(API+'/api/book/'+encodeURIComponent(name));
-    if (!r.ok) throw new Error('Failed to load book: '+r.status);
-    const sentences = await r.json();
-    const total = sentences.length;
-    const bar = document.getElementById('progress-bar');
-    const ptext = document.getElementById('progress-text');
-    ptext.textContent = '0 / '+total;
-    let tickBefore = lastDiagTick;
-
-    for (let i=0; i<total; i++) {
-      if (!feeding) break;
-      if (shouldAutoSleep(lastDiag)) {
-        await fetch(API+'/sleep',{method:'POST',signal:feedAbort.signal});
-        for(let w=0;w<300;w++){if(!feeding)break;await new Promise(r=>setTimeout(r,200));try{const d=await(await fetch(API+'/api/diag',{signal:feedAbort.signal})).json();lastDiag=d;lastQueueDepth=d.queue_depth;if(d.tick)lastDiagTick=d.tick;if(!d.sleeping)break;}catch(_){break;}}
-      }
-      if (!feeding) break;
-      while(lastQueueDepth>=1){if(!feeding)break;await new Promise(r=>setTimeout(r,50));try{const d=await(await fetch(API+'/api/diag',{signal:feedAbort.signal})).json();lastDiag=d;lastQueueDepth=d.queue_depth;if(d.tick)lastDiagTick=d.tick;}catch(_){break;}}
-      if (!feeding) break;
-      const s = sentences[i];
-      await fetch(API+'/input',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sentence:s}),signal:feedAbort.signal});
-      bar.style.width = ((i+1)/total*100).toFixed(1)+'%';
-      ptext.textContent = (i+1)+' / '+total;
-      updateAutoPace(lastDiag);
-      if (autoPaceDelay>0) await new Promise(r=>setTimeout(r,autoPaceDelay));
-      let ticksElapsed = '?';
-      try{const d=await(await fetch(API+'/api/diag',{signal:feedAbort.signal})).json();lastDiag=d;lastQueueDepth=d.queue_depth;if(d.tick){ticksElapsed=(d.tick-tickBefore).toLocaleString();tickBefore=d.tick;lastDiagTick=d.tick;}}catch(_){}
-      const line=document.createElement('div');line.className='sent';line.textContent='['+ticksElapsed+'t] '+(s.length>90?s.substring(0,90)+'...':s);log.appendChild(line);
-      if(log.children.length>200)log.removeChild(log.firstChild);log.scrollTop=log.scrollHeight;
-    }
-    ptext.textContent = feeding ? 'Done! '+total+' sentences' : 'Stopped';
-  } catch(e) { if(e.name!=='AbortError') document.getElementById('progress-text').textContent='Error: '+e.message; }
-  feeding=false; document.getElementById('btn-feed').disabled=false; document.getElementById('btn-stop').disabled=true; document.getElementById('book-select').disabled=false;
-}
-function stopFeed() { feeding=false; if(feedAbort)feedAbort.abort(); document.getElementById('btn-stop').disabled=true; }
-
-function toggleAutoRead() {
-  if (autoReading) {
-    stopAutoRead();
-  } else {
-    startAutoRead();
-  }
-}
-
-async function startAutoRead() {
-  autoReading = true;
-  setToggle('btn-autoread','Auto-read',true);
-  const log = document.getElementById('feed-log');
-  while (autoReading) {
-    // Get available books
-    let books;
-    try {
-      const r = await fetch(API+'/api/books');
-      if (!r.ok) { await new Promise(r=>setTimeout(r,2000)); continue; }
-      books = await r.json();
-    } catch(e) { await new Promise(r=>setTimeout(r,2000)); continue; }
-    if (!books || books.length===0) {
-      const line=document.createElement('div');line.className='sent';line.textContent='[auto-read] no books available, waiting...';log.appendChild(line);log.scrollTop=log.scrollHeight;
-      await new Promise(r=>setTimeout(r,5000));
-      continue;
-    }
-    // Pick a random book (allows re-reads)
-    const pick = books[Math.floor(Math.random()*books.length)];
-    const line=document.createElement('div');line.className='sent';line.style.color='#7af';line.textContent='[auto-read] starting: '+pick;log.appendChild(line);if(log.children.length>200)log.removeChild(log.firstChild);log.scrollTop=log.scrollHeight;
-    // Set the dropdown to show what's being read
-    document.getElementById('book-select').value = pick;
-    // Feed it using the existing mechanism
-    if (!autoReading) break;
-    await autoReadBook(pick);
-    if (!autoReading) break;
-    // Brief pause between books
-    await new Promise(r=>setTimeout(r,1000));
-  }
-  setToggle('btn-autoread','Auto-read',false);
-}
-
-async function autoReadBook(name) {
-  if (feeding) return; // another feed is running, skip
-  feeding = true; feedAbort = new AbortController();
-  document.getElementById('btn-feed').disabled = true;
-  document.getElementById('btn-stop').disabled = false;
-  document.getElementById('book-select').disabled = true;
-  const log = document.getElementById('feed-log');
-  try {
-    const r = await fetch(API+'/api/book/'+encodeURIComponent(name), {signal:feedAbort.signal});
-    if (!r.ok) throw new Error('Failed to load book: '+r.status);
-    const sentences = await r.json();
-    const total = sentences.length;
-    const bar = document.getElementById('progress-bar');
-    const ptext = document.getElementById('progress-text');
-    ptext.textContent = '0 / '+total+' ('+name+')';
-    let tickBefore = lastDiagTick;
-    for (let i=0; i<total; i++) {
-      if (!feeding || !autoReading) break;
-      while(lastQueueDepth>=1){if(!feeding||!autoReading)break;await new Promise(r=>setTimeout(r,50));try{const d=await(await fetch(API+'/api/diag',{signal:feedAbort.signal})).json();lastDiag=d;lastQueueDepth=d.queue_depth;if(d.tick)lastDiagTick=d.tick;}catch(_){break;}}
-      if (!feeding || !autoReading) break;
-      const s = sentences[i];
-      await fetch(API+'/input',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sentence:s}),signal:feedAbort.signal});
-      bar.style.width = ((i+1)/total*100).toFixed(1)+'%';
-      ptext.textContent = (i+1)+' / '+total+' ('+name+')';
-      updateAutoPace(lastDiag);
-      if (autoPaceDelay>0) await new Promise(r=>setTimeout(r,autoPaceDelay));
-      let ticksElapsed = '?';
-      try{const d=await(await fetch(API+'/api/diag',{signal:feedAbort.signal})).json();lastDiag=d;lastQueueDepth=d.queue_depth;if(d.tick){ticksElapsed=(d.tick-tickBefore).toLocaleString();tickBefore=d.tick;lastDiagTick=d.tick;}}catch(_){}
-      const ln=document.createElement('div');ln.className='sent';ln.textContent='['+ticksElapsed+'t] '+(s.length>90?s.substring(0,90)+'...':s);log.appendChild(ln);
-      if(log.children.length>200)log.removeChild(log.firstChild);log.scrollTop=log.scrollHeight;
-    }
-    document.getElementById('progress-text').textContent = feeding&&autoReading ? 'Done: '+name : 'Stopped';
-  } catch(e) { if(e.name!=='AbortError') document.getElementById('progress-text').textContent='Error: '+e.message; }
-  feeding=false; document.getElementById('btn-feed').disabled=false; document.getElementById('btn-stop').disabled=true; document.getElementById('book-select').disabled=false;
-}
-
-function stopAutoRead() {
-  autoReading = false;
-  stopFeed();
-  setToggle('btn-autoread','Auto-read',false);
-}
-
-async function stopAllTraining() {
-  // Stop book feeding + auto-read too
-  stopAutoRead();
-  stopFeed();
-  try {
-    const r = await (await fetch(API+'/api/stop_training',{method:'POST'})).json();
-    document.getElementById('media-status').textContent = 'Stopped';
-    document.getElementById('yt-add-status').textContent = 'Training stopped (' + (r.stopped||0) + ' pipeline(s))';
-    // Turn off autoplay toggle in UI
-    document.getElementById('btn-autoplay').textContent = 'Autoplay OFF';
-    document.getElementById('btn-autoplay').classList.remove('active');
-    setToggle('btn-autoread','Auto-read',false);
-  } catch(e) { console.error('stop_training error', e); }
-}
-
-// ── Chat ─────────────────────────────────────────────────────────────
-
-function showImagination(output) {
-  const el = document.getElementById('imagination');
-  const content = document.getElementById('imagination-content');
-  const hasRecall = (output.recalls && output.recalls.length > 0);
-  if (!hasRecall) { el.style.display = 'none'; return; }
-  el.style.display = '';
-  let html = '';
-  for (const r of output.recalls) {
-    const tag = r.modality === 'audio' ? 'aud-tag' : 'vid-tag';
-    html += '<div><span class="' + tag + '">' + r.modality + ' ' + r.timestamp_s.toFixed(1) + 's@' + r.source + ' (' + r.activation.toFixed(2) + ')</span></div>';
-  }
-  content.innerHTML = html;
-}
-
-/// Play back the strongest recalled moment through the existing video player.
-/// This is the brain re-experiencing a memory — the actual audio/video it learned from.
-function playRecall(recalls) {
-  if (!recalls || recalls.length === 0) return;
-  // Pick the strongest recall moment
-  const best = recalls[0]; // already sorted by activation
-  const vid = document.getElementById('media-player');
-  const noSig = document.getElementById('no-signal');
-  const canvas = document.getElementById('frame-canvas');
-  // Load the clip from the recall endpoint
-  vid.src = API + '/api/recall?source=' + encodeURIComponent(best.source) + '&t=' + best.timestamp_s.toFixed(1);
-  vid.muted = audioMuted;
-  vid.style.display = 'block';
-  noSig.style.display = 'none';
-  canvas.style.display = 'none';
-  vid.play().catch(() => {});
-  // Show timestamp
-  const sec = Math.floor(best.timestamp_s);
-  const m = Math.floor(sec / 60), ss = sec % 60;
-  document.getElementById('media-ts').textContent = m + ':' + (ss < 10 ? '0' : '') + ss + ' (recall)';
-  document.getElementById('media-state').textContent = best.modality + ' recall: ' + best.source;
-  document.getElementById('media-state').style.color = '#b6a';
-}
-
-async function sendChat() {
-  const input = document.getElementById('chat-input');
-  const text = input.value.trim(); if (!text) return; input.value = '';
-  addMsg(text, 'user');
-
-  // Same endpoint as book feed — no special treatment.
-  await fetch(API + '/input', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sentence: text }),
-  });
-
-  // Give the brain one dwell cycle (~20 ticks) to consume the input,
-  // then ask what it's thinking. Same as letting a person finish
-  // hearing you before expecting a reply.
-  for (let wait = 0; wait < 60; wait++) {
-    await new Promise(r => setTimeout(r, 50));
-    try {
-      const d = await (await fetch(API + '/api/diag')).json();
-      if (d.queue_depth === 0) break;
-    } catch(_) { break; }
-  }
-
-  try {
-    const r = await fetch(API + '/speak', { method: 'POST' });
-    const output = await r.json();
-    const reply = (output.text || '').trim() || '[silent]';
-    addMsg(reply, 'brain');
-
-    showImagination(output);
-    playRecall(output.recalls);
-  } catch (e) {
-    addMsg('(error: ' + e.message + ')', 'brain');
-  }
-}
-function addMsg(text,cls){const d=document.createElement('div');d.className='msg '+cls;d.textContent=text;const b=document.getElementById('chat-messages');b.appendChild(d);b.scrollTop=b.scrollHeight;}
-
-// ── Mute ─────────────────────────────────────────────────────────────
-function toggleMute() {
-  audioMuted = !audioMuted;
-  const btn = document.getElementById('btn-mute');
-  const vid = document.getElementById('media-player');
-  btn.textContent = audioMuted ? 'Unmute' : 'Mute';
-  btn.classList.toggle('on', !audioMuted);
-  vid.muted = audioMuted;
-}
-
-// ── Sensory preview polling ──────────────────────────────────────────
-const frameCanvas = document.getElementById('frame-canvas');
-const frameCtx = frameCanvas.getContext('2d');
-const melCanvas = document.getElementById('mel-canvas');
-const melCtx = melCanvas.getContext('2d');
-let lastMediaActive = false;
-let videoLoaded = false;
-let lastMediaGen = -1;
-
-async function pollSensory() {
-  try {
-    const r = await fetch(API+'/api/sensory');
-    if (!r.ok) return;
-    const s = await r.json();
-
-    // Text
-    document.getElementById('brain-text').textContent = s.text || '';
-
-    // Timestamp
-    if (s.timestamp_ms > 0) {
-      const sec = Math.floor(s.timestamp_ms/1000);
-      const m = Math.floor(sec/60), ss = sec%60;
-      document.getElementById('media-ts').textContent = m+':'+(ss<10?'0':'')+ss;
-    }
-
-    // Media state
-    const stateEl = document.getElementById('media-state');
-    stateEl.textContent = s.media_active ? 'Media active' : '';
-    stateEl.style.color = s.media_active ? '#5a8' : '#555';
-
-    // Video player: load source file when media becomes active
-    const vid = document.getElementById('media-player');
-    const noSig = document.getElementById('no-signal');
-
-    // Detect new video via generation counter (handles autoplay transitions)
-    if (s.media_generation !== undefined && s.media_generation !== lastMediaGen) {
-      lastMediaGen = s.media_generation;
-      if (videoLoaded) {
-        videoLoaded = false;
-        vid.src = '';
-      }
-    }
-
-    if (s.has_media_file && s.media_active && !videoLoaded) {
-      vid.src = API+'/api/media/stream?t='+Date.now();
-      vid.muted = audioMuted;
-      vid.style.display = 'block';
-      noSig.style.display = 'none';
-      frameCanvas.style.display = 'none';
-      vid.play().catch(()=>{});
-      videoLoaded = true;
-    }
-    if (!s.media_active && lastMediaActive) {
-      videoLoaded = false;
-      vid.src = '';
-      vid.style.display = 'none';
-      frameCanvas.style.display = 'none';
-      frameCtx.clearRect(0, 0, frameCanvas.width, frameCanvas.height);
-    }
-    lastMediaActive = s.media_active;
-
-    // If we have a raw frame from the brain and no video player active, show on canvas
-    if (s.has_frame && !videoLoaded) {
-      noSig.style.display = 'none';
-      frameCanvas.style.display = 'block';
       try {
-        const fr = await fetch(API+'/api/sensory/frame');
-        if (fr.ok) {
-          const buf = await fr.arrayBuffer();
-          const arr = new Uint8ClampedArray(FRAME_W * FRAME_H * 4);
-          const src = new Uint8Array(buf);
-          for (let i=0; i<FRAME_W*FRAME_H; i++) {
-            arr[i*4]   = src[i*3];
-            arr[i*4+1] = src[i*3+1];
-            arr[i*4+2] = src[i*3+2];
-            arr[i*4+3] = 255;
+        await postJson('/input', { sentence: trimmed });
+        setPill(els.inputResult, 'accepted');
+        return true;
+      } catch (error) {
+        setPill(els.inputResult, 'send failed', true);
+        els.statusLine.textContent = error.message;
+        return false;
+      }
+    }
+
+    async function handleSendClick() {
+      const ok = await sendSentence(els.inputText.value);
+      if (ok) {
+        els.inputText.value = '';
+      }
+    }
+
+    async function loadBooks() {
+      try {
+        const response = await fetch(API + '/api/books');
+        const books = await response.json();
+        state.books = Array.isArray(books) ? books : [];
+        els.bookSelect.innerHTML = '';
+
+        if (!state.books.length) {
+          const opt = document.createElement('option');
+          opt.textContent = 'No cleaned books found';
+          opt.value = '';
+          els.bookSelect.appendChild(opt);
+          els.feedButton.disabled = true;
+          return;
+        }
+
+        for (const name of state.books) {
+          const opt = document.createElement('option');
+          opt.value = name;
+          opt.textContent = name;
+          els.bookSelect.appendChild(opt);
+        }
+      } catch (error) {
+        els.feedNote.textContent = 'Failed to load books: ' + error.message;
+        els.feedButton.disabled = true;
+      }
+    }
+
+    async function feedSelectedBook() {
+      const name = els.bookSelect.value;
+      if (!name || state.feeding) {
+        return;
+      }
+
+      state.feeding = true;
+      state.stopRequested = false;
+      els.feedButton.disabled = true;
+      setPill(els.feedStatus, 'loading');
+
+      try {
+        const response = await fetch(API + '/api/book/' + encodeURIComponent(name));
+        const sentences = await response.json();
+        if (!response.ok || !Array.isArray(sentences)) {
+          throw new Error(sentences.message || 'book load failed');
+        }
+
+        const cap = Math.max(1, Number.parseInt(els.bookLimit.value || '1', 10));
+        const slice = sentences.slice(0, cap);
+        setPill(els.feedStatus, 'feeding');
+        els.feedNote.textContent = 'Streaming ' + slice.length + ' sentences from ' + name + '.';
+
+        for (let index = 0; index < slice.length; index += 1) {
+          if (state.stopRequested) {
+            break;
           }
-          const imgData = new ImageData(arr, FRAME_W, FRAME_H);
-          frameCtx.putImageData(imgData, 0, 0);
+
+          const ok = await sendSentence(slice[index]);
+          if (!ok) {
+            throw new Error('feed interrupted at sentence ' + (index + 1));
+          }
+
+          els.feedNote.textContent =
+            'Streaming ' + (index + 1) + ' / ' + slice.length + ' from ' + name + '.';
+          await new Promise(resolve => setTimeout(resolve, 60));
         }
-      } catch(e) {}
-    } else if (!s.has_frame && !videoLoaded) {
-      noSig.style.display = '';
-      frameCanvas.style.display = 'none';
-    }
 
-    // Mel spectrogram bars
-    if (s.media_active && s.mel && s.mel.length > 0) {
-      drawMel(s.mel);
-    } else if (!s.media_active) {
-      melCtx.clearRect(0, 0, melCanvas.width, melCanvas.height);
-    }
-  } catch(e) {}
-}
-
-function drawMel(mel) {
-  const w = melCanvas.width = melCanvas.clientWidth * (window.devicePixelRatio||1);
-  const h = melCanvas.height = melCanvas.clientHeight * (window.devicePixelRatio||1);
-  melCtx.clearRect(0,0,w,h);
-  const n = mel.length;
-  const barW = w / n;
-  // mel values are log-scale, typically -10..2; normalise to 0..1
-  let mn = Infinity, mx = -Infinity;
-  for (const v of mel) { if(v<mn)mn=v; if(v>mx)mx=v; }
-  const range = mx-mn || 1;
-  for (let i=0; i<n; i++) {
-    const norm = (mel[i]-mn)/range;
-    const bh = norm * h * 0.9;
-    const hue = 200 + norm*60; // blue to cyan
-    melCtx.fillStyle = `hsl(${hue},60%,${30+norm*30}%)`;
-    melCtx.fillRect(i*barW, h-bh, barW-0.5, bh);
-  }
-}
-
-setInterval(pollSensory, 500);
-
-// ── Fetch config on load ─────────────────────────────────────────────
-let spThresh = 50; // default SLEEP_PRESSURE_THRESHOLD
-(async () => {
-  try {
-    const r = await fetch(API+'/api/config');
-    if (r.ok) {
-      const cfg = await r.json();
-      spThresh = cfg.sleep_pressure_threshold || 50;
-    }
-  } catch(e) {}
-})();
-
-// ── Poll diagnostics ─────────────────────────────────────────────────
-setInterval(async () => {
-  try {
-    const r = await fetch(API+'/api/diag'); if(!r.ok) return;
-    const d = await r.json();
-
-    // Header
-    const stateEl = document.getElementById('brain-state');
-    stateEl.textContent = d.sleeping ? 'Sleeping' : 'Awake';
-    stateEl.className = 'badge ' + (d.sleeping ? 'sleeping' : 'awake');
-    document.getElementById('st-nodes').textContent = fmt(d.node_count);
-    document.getElementById('st-active').textContent = fmt(d.active_count);
-    document.getElementById('st-tick').textContent = fmt(d.tick);
-    document.getElementById('st-queue').textContent = fmt(d.queue_depth);
-
-    lastQueueDepth = d.queue_depth;
-    if(d.tick) lastDiagTick = d.tick;
-    lastDiag = d;
-
-    // Core
-    setD('d-tick', fmt(d.tick));
-    setD('d-nodes', fmt(d.node_count));
-    setD('d-active', fmt(d.active_count), d.active_count>1500?'w':d.active_count>0?'g':'');
-    setD('d-queue', fmt(d.queue_depth), d.queue_depth>1000?'w':'g');
-
-    // Neuromodulators
-    setNeuro('da', d.dopamine);
-    setNeuro('ach', d.acetylcholine);
-    setNeuro('ne', d.norepinephrine);
-    setNeuro('ht', d.serotonin);
-
-    // Learning
-    setD('d-sentences', fmt(d.sentences_ingested));
-    setD('d-words', fmt(d.words_ingested));
-    setD('d-unique', fmt(d.unique_words));
-
-    // Health
-    setD('d-rate', fmtF(d.firing_rate*100,1)+'%', d.firing_rate>0.5?'w':d.firing_rate>0.01?'g':'');
-    setD('d-fired', fmt(d.recently_fired));
-    setD('d-edges', fmt(d.total_edges));
-    setD('d-avg-edges', fmtF(d.mean_edge_count,1));
-    setD('d-avg-weight', fmtF(d.mean_weight,4));
-    setD('d-orphans', fmt(d.orphan_count), d.orphan_count>d.node_count*0.3?'w':'');
-    setD('d-dead', fmt(d.dead_count), d.dead_count>d.node_count*0.5?'b':'');
-    setD('d-inhibitory', fmt(d.inhibitory_count));
-
-    // Physics Dynamics (from window stats — now flattened into diag)
-    const fired = d.fired || 0;
-    const wakeups = d.wakeups || 0;
-    const branching = fired > 0 ? (wakeups / fired) : 0;
-    setD('d-branching', fmtF(branching, 2), branching > 1.5 ? 'w' : branching > 0.7 ? 'g' : 'b');
-    const ltpE = d.ltp_events || 0;
-    const ltdE = d.ltd_events || 0;
-    const ltpFrac = (ltpE + ltdE) > 0 ? ltpE / (ltpE + ltdE) : 0.5;
-    setD('d-ltp-ltd', fmt(ltpE)+' / '+fmt(ltdE), ltpFrac > 0.9 ? 'w' : ltpFrac < 0.1 ? 'w' : 'g');
-    setD('d-prop-energy', fmtF(d.propagation_energy || 0, 1));
-    const wtaRatio = fired > 0 ? ((d.wta_suppressions||0) / fired) : 0;
-    setD('d-wta-ratio', fmtF(wtaRatio, 2), wtaRatio > 5 ? 'w' : wtaRatio > 0.1 ? 'g' : '');
-    setD('d-new-edges', fmt(d.new_edges || 0));
-    setD('d-evictions', fmt(d.evictions || 0));
-
-    // Equilibrium State
-    setD('d-threshold', fmtF(d.threshold_floor || 0, 3));
-    setD('d-ltp-rate', fmtF(d.ltp_rate || 0, 4));
-    setD('d-ltd-rate', fmtF(d.ltd_rate || 0, 4));
-    setD('d-noise', fmtF(d.noise_amp || 0, 4));
-    setD('d-input-str', fmtF(d.input_strength || 0, 2));
-
-    // Sleep Pressure
-    const sp = d.sleep_pressure || 0;
-    const spPct = Math.min(100, sp / spThresh * 100);
-    const spBar = document.getElementById('sleep-bar');
-    const spLabel = document.getElementById('sleep-label');
-    if (spBar) spBar.style.width = spPct.toFixed(0) + '%';
-    if (spLabel) spLabel.textContent = fmtF(sp, 1) + ' / ' + spThresh;
-
-    // Soma Distribution
-    setD('d-soma-mean', fmtF(d.soma_mean_active || 0, 3));
-    setD('d-soma-p90', fmtF(d.soma_p90 || 0, 3));
-    setD('d-soma-range', fmtF(d.soma_min || 0, 2) + ' / ' + fmtF(d.soma_max || 0, 2));
-
-    // Top active
-    const tn = document.getElementById('d-top-nodes');
-    if (d.top_active && d.top_active.length>0) {
-      tn.innerHTML = d.top_active.map(a=>'<div><span class="t">'+a[0]+'</span><span class="s">'+fmtF(a[1],2)+'</span></div>').join('');
-    } else {
-      tn.innerHTML = '<div style="color:#333">no active nodes</div>';
-    }
-  } catch(e) {}
-}, 500);
-
-// ── Copy snapshot ────────────────────────────────────────────────────
-async function copySnapshot() {
-  const status = document.getElementById('snapshot-status');
-  try {
-    const r=await fetch(API+'/api/diag'); if(!r.ok){status.textContent='Failed';return;}
-    const d=await r.json();
-    const ctx=await fetch(API+'/think'); const thought=await ctx.text();
-    const f2 = (v,n) => fmtF(v||0, n||3);
-    const br = (d.fired||1) > 0 ? ((d.wakeups||0)/(d.fired||1)) : 0;
-    const ltpE2 = d.ltp_events||0, ltdE2 = d.ltd_events||0;
-    const ltpFrac2 = (ltpE2+ltdE2)>0 ? (ltpE2/(ltpE2+ltdE2)) : 0.5;
-    const lines=[
-      '=== CadenGraph Snapshot ===','',
-      'Tick: '+fmt(d.tick)+'  Nodes: '+fmt(d.node_count)+'  Active: '+fmt(d.active_count)+'  Queue: '+fmt(d.queue_depth)+'  State: '+(d.sleeping?'SLEEPING':'Awake'),
-      '',
-      '-- Neuromodulators --',
-      'DA='+f2(d.dopamine)+' ACh='+f2(d.acetylcholine)+' NE='+f2(d.norepinephrine)+' 5HT='+f2(d.serotonin),
-      '',
-      '-- Learning --',
-      'Sentences: '+fmt(d.sentences_ingested)+' Words: '+fmt(d.words_ingested)+' Unique: '+fmt(d.unique_words),
-      '',
-      '-- Network --',
-      'Firing: '+fmtF(d.firing_rate*100,1)+'%  Edges: '+fmt(d.total_edges)+' Avg/node: '+f2(d.mean_edge_count,1)+' AvgW: '+f2(d.mean_weight,4),
-      'Orphans: '+fmt(d.orphan_count)+' Dead: '+fmt(d.dead_count)+' Inhibitory: '+fmt(d.inhibitory_count),
-      '',
-      '-- Physics Dynamics (per window) --',
-      'Branching: '+f2(br,2)+' LTP/LTD: '+fmt(ltpE2)+'/'+fmt(ltdE2)+' ('+fmtF(ltpFrac2*100,0)+'% LTP)',
-      'Prop energy: '+f2(d.propagation_energy,1)+' WTA/fired: '+f2((d.wta_suppressions||0)/(d.fired||1),2),
-      'New edges: '+fmt(d.new_edges||0)+' Evictions: '+fmt(d.evictions||0)+' Wakeups: '+fmt(d.wakeups||0),
-      '',
-      '-- Equilibrium --',
-      'Threshold: '+f2(d.threshold_floor)+' LTP rate: '+f2(d.ltp_rate,4)+' LTD rate: '+f2(d.ltd_rate,4),
-      'Noise: '+f2(d.noise_amp,4)+' Input str: '+f2(d.input_strength,2),
-      'Sleep pressure: '+f2(d.sleep_pressure,1)+'/50',
-      '',
-      '-- Soma (active) --',
-      'Mean: '+f2(d.soma_mean_active)+' P90: '+f2(d.soma_p90)+' Range: '+f2(d.soma_min,2)+'..'+f2(d.soma_max,2),
-      '',
-      '-- Top Active --',
-      (d.top_active||[]).map(a=>a[0]+' ('+fmtF(a[1],2)+')').join(', '),
-      '',
-      '-- Thought --',
-      thought.trim()||'(none)',
-      '','=== End ==='
-    ];
-    await navigator.clipboard.writeText(lines.join('\n'));
-    status.textContent='Copied!'; setTimeout(()=>status.textContent='',2000);
-  } catch(e) { status.textContent='Error: '+e.message; }
-}
-
-// ── Brain Activity Visualization ─────────────────────────────────────
-const actCanvas = document.getElementById('activity-canvas');
-const actCtx = actCanvas.getContext('2d');
-const tlCanvas = document.getElementById('timeline-canvas');
-const tlCtx = tlCanvas.getContext('2d');
-
-// Timeline history — ring buffers
-const TL_LEN = 200;
-const tlFiring = new Float32Array(TL_LEN);
-const tlActive = new Float32Array(TL_LEN);
-let tlIdx = 0;
-
-// Node positions — stable hash-based layout with gentle drift
-const nodePositions = {};  // name → {x, y, targetX, targetY}
-
-function hashPos(name) {
-  let h1 = 0, h2 = 0;
-  for (let i = 0; i < name.length; i++) {
-    h1 = (h1 * 31 + name.charCodeAt(i)) | 0;
-    h2 = (h2 * 37 + name.charCodeAt(i)) | 0;
-  }
-  // Map to 0.08-0.92 range (keep away from edges)
-  const x = 0.08 + (((h1 & 0x7fffffff) % 10000) / 10000) * 0.84;
-  const y = 0.08 + (((h2 & 0x7fffffff) % 10000) / 10000) * 0.84;
-  return { x, y };
-}
-
-function drawActivity(topActive) {
-  const dpr = window.devicePixelRatio || 1;
-  const rect = actCanvas.getBoundingClientRect();
-  actCanvas.width = rect.width * dpr;
-  actCanvas.height = rect.height * dpr;
-  actCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const W = rect.width, H = rect.height;
-
-  // Clear with subtle radial gradient
-  const grad = actCtx.createRadialGradient(W/2, H/2, 0, W/2, H/2, W*0.6);
-  grad.addColorStop(0, '#0a0a14');
-  grad.addColorStop(1, '#050508');
-  actCtx.fillStyle = grad;
-  actCtx.fillRect(0, 0, W, H);
-
-  if (!topActive || topActive.length === 0) {
-    document.getElementById('activity-legend').textContent = '0 active concepts';
-    return;
-  }
-
-  // Build node list with stable positions
-  const maxAct = Math.max(...topActive.map(a => a[1]), 0.01);
-  const nodes = topActive.map(([name, act]) => {
-    if (!nodePositions[name]) {
-      const p = hashPos(name);
-      nodePositions[name] = { x: p.x, y: p.y, targetX: p.x, targetY: p.y };
-    }
-    const pos = nodePositions[name];
-    // Smooth drift toward target
-    pos.x += (pos.targetX - pos.x) * 0.1;
-    pos.y += (pos.targetY - pos.y) * 0.1;
-    return { name, act, normAct: act / maxAct, px: pos.x * W, py: pos.y * H };
-  });
-
-  // Draw edges between nearby active nodes (proximity implies co-activation)
-  actCtx.lineWidth = 0.5;
-  for (let i = 0; i < nodes.length; i++) {
-    for (let j = i + 1; j < nodes.length; j++) {
-      const a = nodes[i], b = nodes[j];
-      const dist = Math.hypot(a.px - b.px, a.py - b.py);
-      const maxDist = W * 0.3;
-      if (dist < maxDist) {
-        const strength = (1 - dist / maxDist) * Math.min(a.normAct, b.normAct);
-        if (strength > 0.1) {
-          actCtx.strokeStyle = `rgba(90,140,200,${strength * 0.3})`;
-          actCtx.beginPath();
-          actCtx.moveTo(a.px, a.py);
-          actCtx.lineTo(b.px, b.py);
-          actCtx.stroke();
+        if (state.stopRequested) {
+          setPill(els.feedStatus, 'stopped', true);
+          els.feedNote.textContent = 'Feed stopped by user.';
+        } else {
+          setPill(els.feedStatus, 'complete');
+          els.feedNote.textContent = 'Completed ' + Math.min(slice.length, cap) + ' sentences from ' + name + '.';
         }
+      } catch (error) {
+        setPill(els.feedStatus, 'feed failed', true);
+        els.feedNote.textContent = error.message;
+      } finally {
+        state.feeding = false;
+        state.stopRequested = false;
+        els.feedButton.disabled = false;
       }
     }
-  }
 
-  // Draw nodes
-  for (const n of nodes) {
-    const r = 4 + n.normAct * 18;
-    // Glow
-    const glow = actCtx.createRadialGradient(n.px, n.py, 0, n.px, n.py, r * 3);
-    const hue = 200 + n.normAct * 60; // blue → cyan for stronger
-    glow.addColorStop(0, `hsla(${hue},70%,60%,${n.normAct * 0.4})`);
-    glow.addColorStop(1, 'transparent');
-    actCtx.fillStyle = glow;
-    actCtx.fillRect(n.px - r*3, n.py - r*3, r*6, r*6);
-
-    // Core dot
-    actCtx.beginPath();
-    actCtx.arc(n.px, n.py, r, 0, Math.PI * 2);
-    actCtx.fillStyle = `hsla(${hue},65%,55%,${0.5 + n.normAct * 0.5})`;
-    actCtx.fill();
-
-    // Label
-    const label = n.name.length > 20 ? n.name.substring(0, 18) + '..' : n.name;
-    actCtx.font = `${9 + n.normAct * 3}px monospace`;
-    actCtx.fillStyle = `rgba(200,220,240,${0.4 + n.normAct * 0.6})`;
-    actCtx.textAlign = 'center';
-    actCtx.fillText(label, n.px, n.py + r + 12);
-  }
-
-  document.getElementById('activity-legend').textContent = nodes.length + ' active concepts';
-}
-
-function drawTimeline() {
-  const dpr = window.devicePixelRatio || 1;
-  const rect = tlCanvas.getBoundingClientRect();
-  tlCanvas.width = rect.width * dpr;
-  tlCanvas.height = rect.height * dpr;
-  tlCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const W = rect.width, H = rect.height;
-
-  tlCtx.fillStyle = '#06060c';
-  tlCtx.fillRect(0, 0, W, H);
-
-  // Find max for scaling
-  let maxActive = 1;
-  for (let i = 0; i < TL_LEN; i++) {
-    if (tlActive[i] > maxActive) maxActive = tlActive[i];
-  }
-
-  const stepW = W / TL_LEN;
-
-  // Draw active count as filled area
-  tlCtx.beginPath();
-  tlCtx.moveTo(0, H);
-  for (let i = 0; i < TL_LEN; i++) {
-    const idx = (tlIdx + i) % TL_LEN;
-    const x = i * stepW;
-    const y = H - (tlActive[idx] / maxActive) * H * 0.9;
-    tlCtx.lineTo(x, y);
-  }
-  tlCtx.lineTo(W, H);
-  tlCtx.closePath();
-  tlCtx.fillStyle = 'rgba(50,90,140,0.25)';
-  tlCtx.fill();
-
-  // Draw active count as line
-  tlCtx.beginPath();
-  for (let i = 0; i < TL_LEN; i++) {
-    const idx = (tlIdx + i) % TL_LEN;
-    const x = i * stepW;
-    const y = H - (tlActive[idx] / maxActive) * H * 0.9;
-    if (i === 0) tlCtx.moveTo(x, y); else tlCtx.lineTo(x, y);
-  }
-  tlCtx.strokeStyle = 'rgba(90,150,220,0.7)';
-  tlCtx.lineWidth = 1.5;
-  tlCtx.stroke();
-
-  // Draw firing rate as overlaid line (0→100%)
-  tlCtx.beginPath();
-  for (let i = 0; i < TL_LEN; i++) {
-    const idx = (tlIdx + i) % TL_LEN;
-    const x = i * stepW;
-    const y = H - tlFiring[idx] * H * 0.85;
-    if (i === 0) tlCtx.moveTo(x, y); else tlCtx.lineTo(x, y);
-  }
-  tlCtx.strokeStyle = 'rgba(100,200,120,0.7)';
-  tlCtx.lineWidth = 1;
-  tlCtx.stroke();
-
-  // Labels
-  tlCtx.font = '9px monospace';
-  tlCtx.fillStyle = '#335';
-  tlCtx.textAlign = 'left';
-  tlCtx.fillText('active', 4, 10);
-  tlCtx.fillStyle = '#353';
-  tlCtx.fillText('firing%', 4, 20);
-}
-
-// Hook into the existing diag poll to drive visualizations
-let vizHooked = false;
-
-function hookViz() {
-  if (vizHooked) return;
-  vizHooked = true;
-
-  // Override the diag poll to also drive our viz
-  const origInterval = setInterval(async () => {
-    try {
-      const r = await fetch(API+'/api/diag'); if(!r.ok) return;
-      const d = await r.json();
-      // Feed timeline
-      tlFiring[tlIdx] = d.firing_rate || 0;
-      tlActive[tlIdx] = d.active_count || 0;
-      tlIdx = (tlIdx + 1) % TL_LEN;
-      // Draw
-      drawActivity(d.top_active);
-      drawTimeline();
-
-    } catch(e) {}
-  }, 600);
-}
-
-// ── Visualization Tab Switching ──────────────────────────────────────
-let currentVizTab = 'activity';
-
-function switchVizTab(panel) {
-  // Update tab buttons
-  document.querySelectorAll('.viz-tab').forEach(t => {
-    t.classList.toggle('active', t.dataset.panel === panel);
-  });
-  // Update panels
-  document.querySelectorAll('.viz-panel').forEach(p => {
-    p.classList.toggle('active', p.id === 'panel-' + panel);
-  });
-  currentVizTab = panel;
-
-  // Resize renderers when switching
-  if (panel === 'heatmap') resizeHeatmap();
-  if (panel === 'graph') resizeGraph();
-  if (panel === 'raster') resizeRaster();
-}
-
-// ── Heatmap: 64×64 grid of LSH columns ──────────────────────────────
-const heatmapCanvas = document.getElementById('heatmap-canvas');
-const heatmapCtx = heatmapCanvas ? heatmapCanvas.getContext('2d') : null;
-const REGION_COLS = 64;  // 4096 = 64×64
-
-function resizeHeatmap() {
-  if (!heatmapCanvas) return;
-  const dpr = window.devicePixelRatio || 1;
-  const rect = heatmapCanvas.getBoundingClientRect();
-  heatmapCanvas.width = rect.width * dpr;
-  heatmapCanvas.height = rect.height * dpr;
-  heatmapCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-}
-
-// Inferno colormap LUT (256 entries) — black → purple → orange → yellow
-const INFERNO_LUT = (function() {
-  const stops = [
-    [0.0,   0,   0,   4],
-    [0.13, 28,  16,  68],
-    [0.25, 79,  18, 123],
-    [0.38, 130, 18, 121],
-    [0.50, 173, 42,  82],
-    [0.63, 211, 82,  40],
-    [0.75, 237, 134, 16],
-    [0.88, 251, 192, 45],
-    [1.0,  252, 255, 164]
-  ];
-  const lut = new Array(256);
-  for (let i = 0; i < 256; i++) {
-    const t = i / 255;
-    let s0 = stops[0], s1 = stops[1];
-    for (let k = 1; k < stops.length; k++) {
-      if (stops[k][0] >= t) { s1 = stops[k]; s0 = stops[k-1]; break; }
+    async function stopFeed() {
+      state.stopRequested = true;
+      try {
+        await fetch(API + '/api/stop_training', { method: 'POST' });
+      } catch (_) {
+      }
+      if (!state.feeding) {
+        setPill(els.feedStatus, 'idle');
+      }
     }
-    const f = s1[0] === s0[0] ? 0 : (t - s0[0]) / (s1[0] - s0[0]);
-    const r = Math.round(s0[1] + f * (s1[1] - s0[1]));
-    const g = Math.round(s0[2] + f * (s1[2] - s0[2]));
-    const b = Math.round(s0[3] + f * (s1[3] - s0[3]));
-    lut[i] = `rgb(${r},${g},${b})`;
-  }
-  return lut;
-})();
 
-function infernoColor(t) {
-  return INFERNO_LUT[Math.max(0, Math.min(255, Math.round(t * 255)))];
-}
+    function renderList(element, items, renderItem) {
+      element.innerHTML = '';
+      if (!items.length) {
+        const li = document.createElement('li');
+        li.textContent = 'No data.';
+        element.appendChild(li);
+        return;
+      }
 
-function drawHeatmap(regionStats) {
-  if (!heatmapCtx || !regionStats || regionStats.length !== 4096) return;
-  const rect = heatmapCanvas.getBoundingClientRect();
-  if (rect.width === 0 || rect.height === 0) return;
-  const cellW = rect.width / REGION_COLS;
-  const cellH = rect.height / REGION_COLS;
+      for (const item of items) {
+        const li = document.createElement('li');
+        li.innerHTML = renderItem(item);
+        element.appendChild(li);
+      }
+    }
 
-  // Collect fired counts, use log scale for contrast
-  const fired = regionStats.map(r => r[1]);
-  const logFired = fired.map(f => f > 0 ? Math.log(f + 1) : 0);
-  // Use 95th percentile for normalization (outlier-robust)
-  const sorted = logFired.slice().sort((a, b) => a - b);
-  const p95 = sorted[Math.floor(sorted.length * 0.95)] || 1;
+    async function refresh() {
+      try {
+        const [sensoryResponse, contextResponse] = await Promise.all([
+          fetch(API + '/api/sensory'),
+          fetch(API + '/api/context'),
+        ]);
 
-  heatmapCtx.clearRect(0, 0, rect.width, rect.height);
+        const sensory = await sensoryResponse.json();
+        const context = await contextResponse.json();
 
-  for (let i = 0; i < 4096; i++) {
-    const row = Math.floor(i / REGION_COLS);
-    const col = i % REGION_COLS;
-    const x = col * cellW;
-    const y = row * cellH;
-    const intensity = Math.min(1, logFired[i] / p95);
-    heatmapCtx.fillStyle = infernoColor(intensity);
-    heatmapCtx.fillRect(x, y, cellW + 0.5, cellH + 0.5);
-  }
-}
+        els.metricTick.textContent = Number(context.tick || 0).toLocaleString();
+        els.metricActive.textContent = Number(context.active_count || 0).toLocaleString();
+        els.metricNodes.textContent = Number(context.node_count || 0).toLocaleString();
+        els.metricContext.textContent = Number((context.context || []).length).toLocaleString();
+        els.statusLine.textContent = 'Polling recent context traces.';
+        els.sensoryReadout.textContent = sensory.text || 'Waiting for input.';
 
-// ── Graph: Three.js 3D cluster visualization ─────────────────────────
-let graphScene, graphCamera, graphRenderer, graphControls;
-let graphNodes = [], graphEdges = [];
-let graphAnimationFrame = null;
+        renderList(els.contextList, context.context || [], item => {
+          return '<strong>' + item.text + '</strong><br /><span class="note">recency ' + Number(item.recency || 0) + '</span>';
+        });
+      } catch (error) {
+        els.statusLine.textContent = 'Polling failed: ' + error.message;
+      }
+    }
 
-function initGraph() {
-  const container = document.getElementById('graph-container');
-  if (!container || graphScene) return;
+    els.sendButton.addEventListener('click', handleSendClick);
+    els.feedButton.addEventListener('click', feedSelectedBook);
+    els.stopButton.addEventListener('click', stopFeed);
 
-  graphScene = new THREE.Scene();
-  graphScene.background = new THREE.Color(0x06060c);
-
-  graphCamera = new THREE.PerspectiveCamera(60, container.clientWidth / container.clientHeight, 0.1, 1000);
-  graphCamera.position.set(0, 0, 10);
-
-  graphRenderer = new THREE.WebGLRenderer({ antialias: true });
-  graphRenderer.setSize(container.clientWidth, container.clientHeight);
-  graphRenderer.setPixelRatio(window.devicePixelRatio);
-  container.appendChild(graphRenderer.domElement);
-
-  // OrbitControls from CDN (global THREE.OrbitControls)
-  if (typeof THREE.OrbitControls !== 'undefined') {
-    graphControls = new THREE.OrbitControls(graphCamera, graphRenderer.domElement);
-    graphControls.enableDamping = true;
-    graphControls.dampingFactor = 0.05;
-  }
-
-  // Ambient + directional light
-  const ambient = new THREE.AmbientLight(0x404040, 1.5);
-  graphScene.add(ambient);
-  const dirLight = new THREE.DirectionalLight(0xffffff, 0.5);
-  dirLight.position.set(5, 10, 7);
-  graphScene.add(dirLight);
-
-  animateGraph();
-}
-
-function resizeGraph() {
-  const container = document.getElementById('graph-container');
-  if (!container || !graphRenderer) return;
-  graphCamera.aspect = container.clientWidth / container.clientHeight;
-  graphCamera.updateProjectionMatrix();
-  graphRenderer.setSize(container.clientWidth, container.clientHeight);
-}
-
-function updateGraph(graphData) {
-  if (!graphScene) initGraph();
-  if (!graphData || !graphData.nodes) return;
-
-  // Clear old objects
-  graphNodes.forEach(obj => graphScene.remove(obj));
-  graphEdges.forEach(obj => graphScene.remove(obj));
-  graphNodes = [];
-  graphEdges = [];
-
-  const nodeMap = new Map();
-
-  // Add nodes
-  graphData.nodes.forEach(n => {
-    const geom = new THREE.SphereGeometry(0.1 + n.soma * 0.05, 16, 16);
-    const mat = new THREE.MeshPhongMaterial({ 
-      color: new THREE.Color().setHSL((n.region % 4096) / 4096, 0.7, 0.5),
-      emissive: new THREE.Color().setHSL((n.region % 4096) / 4096, 0.5, 0.2)
+    els.inputText.addEventListener('keydown', event => {
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+        event.preventDefault();
+        handleSendClick();
+      }
     });
-    const mesh = new THREE.Mesh(geom, mat);
-    // Position from embedding dims (scaled down)
-    mesh.position.set(n.x * 5, n.y * 5, n.z * 5);
-    graphScene.add(mesh);
-    graphNodes.push(mesh);
-    nodeMap.set(n.id, mesh.position);
-  });
 
-  // Add edges
-  graphData.edges.forEach(e => {
-    const srcPos = nodeMap.get(e.source);
-    const tgtPos = nodeMap.get(e.target);
-    if (!srcPos || !tgtPos) return;
-
-    const points = [srcPos.clone(), tgtPos.clone()];
-    const geom = new THREE.BufferGeometry().setFromPoints(points);
-    const mat = new THREE.LineBasicMaterial({
-      color: e.weight > 0 ? 0x44aa44 : 0xaa4444,
-      opacity: Math.min(0.6, Math.abs(e.weight)),
-      transparent: true
-    });
-    const line = new THREE.Line(geom, mat);
-    graphScene.add(line);
-    graphEdges.push(line);
-  });
-}
-
-function animateGraph() {
-  if (!graphRenderer || currentVizTab !== 'graph') {
-    graphAnimationFrame = null;
-    return;
-  }
-  graphAnimationFrame = requestAnimationFrame(animateGraph);
-  if (graphControls) graphControls.update();
-  graphRenderer.render(graphScene, graphCamera);
-}
-
-// ── Raster: spike time × neuron plot ─────────────────────────────────
-const rasterCanvas = document.getElementById('raster-canvas');
-const rasterCtx = rasterCanvas ? rasterCanvas.getContext('2d') : null;
-const RASTER_TICK_WINDOW = 500;  // show last 500 ticks
-
-function resizeRaster() {
-  if (!rasterCanvas) return;
-  const dpr = window.devicePixelRatio || 1;
-  const rect = rasterCanvas.getBoundingClientRect();
-  rasterCanvas.width = rect.width * dpr;
-  rasterCanvas.height = rect.height * dpr;
-  rasterCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-}
-
-function drawRaster(rasterData, currentTick) {
-  if (!rasterCtx || !rasterData || !rasterData.spikes) return;
-  const rect = rasterCanvas.getBoundingClientRect();
-  const spikes = rasterData.spikes;
-
-  rasterCtx.fillStyle = '#06060c';
-  rasterCtx.fillRect(0, 0, rect.width, rect.height);
-
-  if (spikes.length === 0) return;
-
-  // Find tick range
-  let minTick = currentTick - RASTER_TICK_WINDOW;
-  let maxTick = currentTick;
-
-  // Assign neurons to stable y-positions using hash of node index
-  // (consistent across frames, unlike insertion-order)
-  const maxY = 512;  // fixed height bins
-  function neuronHash(id) {
-    let h = id ^ (id >>> 16);
-    h = Math.imul(h, 0x45d9f3b);
-    h = h ^ (h >>> 16);
-    return (h & 0x7fffffff) % maxY;
-  }
-
-  // Draw spikes
-  spikes.forEach(([tick, nodeIdx, modality]) => {
-    if (tick < minTick) return;
-    const x = ((tick - minTick) / RASTER_TICK_WINDOW) * rect.width;
-    const y = (neuronHash(nodeIdx) / maxY) * rect.height;
-
-    // Color by modality (MOD_TEXT=0, MOD_AUDIO=1, MOD_VIDEO=2, MOD_EPISODE=3)
-    let color;
-    if (modality === 0) color = '#4af';       // text = blue
-    else if (modality === 1) color = '#4f4';  // audio = green
-    else if (modality === 2) color = '#f84';  // video = orange
-    else if (modality === 3) color = '#f44';  // episode = red
-    else color = '#888';
-
-    rasterCtx.fillStyle = color;
-    rasterCtx.fillRect(x, y, 2, 2);
-  });
-}
-
-// ── Update hookViz to fetch all data ─────────────────────────────────
-function hookViz() {
-  if (vizHooked) return;
-  vizHooked = true;
-
-  setInterval(async () => {
-    try {
-      const r = await fetch(API+'/api/diag'); 
-      if(!r.ok) return;
-      const d = await r.json();
-      
-      // Feed timeline
-      tlFiring[tlIdx] = d.firing_rate || 0;
-      tlActive[tlIdx] = d.active_count || 0;
-      tlIdx = (tlIdx + 1) % TL_LEN;
-
-      // Draw active panel
-      if (currentVizTab === 'activity') {
-        drawActivity(d.top_active);
-        drawTimeline();
-      } else if (currentVizTab === 'heatmap' && d.region_stats) {
-        drawHeatmap(d.region_stats);
-      } else if (currentVizTab === 'raster') {
-        // Fetch raster separately (larger payload)
-        const rr = await fetch(API+'/api/raster');
-        if (rr.ok) {
-          const rasterData = await rr.json();
-          drawRaster(rasterData, d.tick);
-        }
-      }
-    } catch(e) {}
-  }, 600);
-
-  // Fetch graph data separately at slower rate (heavier computation)
-  setInterval(async () => {
-    if (currentVizTab !== 'graph') return;
-    try {
-      const r = await fetch(API+'/api/graph');
-      if (r.ok) {
-        const graphData = await r.json();
-        updateGraph(graphData);
-        if (!graphAnimationFrame) animateGraph();
-      }
-    } catch(e) {}
-  }, 2000);
-}
-
-// ── Init ─────────────────────────────────────────────────────────────
-loadBooks();
-loadYoutubeList();
-fetchToggleStates();
-hookViz();
-
-// Resize handlers for new visualizations
-resizeHeatmap();
-resizeRaster();
-window.addEventListener('resize', () => {
-  resizeHeatmap();
-  resizeGraph();
-  resizeRaster();
-});
-</script>
+    loadBooks();
+    refresh();
+    setInterval(refresh, 900);
+  </script>
 </body>
 </html>

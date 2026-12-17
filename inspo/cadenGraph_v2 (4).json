@@ -1,0 +1,962 @@
+{
+  "name": "cadenGraph_v2",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -112,
+        -816
+      ],
+      "id": "0d222b68-9902-4326-9fb5-42e8a9a258ad",
+      "name": "When chat message received",
+      "webhookId": "4be55112-aafb-4bbf-a966-4b06faa0df87"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "v7SpTAccQ77ea7Yq",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/v7SpTAccQ77ea7Yq",
+          "cachedResultName": "embedder"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [
+            "chatInput"
+          ],
+          "schema": [
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        112,
+        -720
+      ],
+      "id": "49aaa5fa-a909-4f0d-9ac1-1cef85bc46b4",
+      "name": "Call 'embedder'"
+    },
+    {
+      "parameters": {
+        "jsCode": "const id =\n  Date.now().toString() +\n  \"-\" +\n  Math.floor(Math.random() * 1000000).toString();\n\nconst embedding = $node[\"Call 'embedder'\"].json.embedding;\nconst text = $node[\"Call 'embedder'\"].json.input ?? \"\";\n\nif (!embedding || !Array.isArray(embedding)) {\n  return [];\n}\n\nreturn [\n{\n  json: {\n    statements: [\n      {\n        statement: `\nCREATE (c:Cell {\n  id: $id,\n  embedding: $embedding,\n  text: $text,\n  weight: 1.0,\n  flow: 0.0,\n  createdAt: timestamp()\n})\n        `,\n        parameters: {\n          id,\n          embedding,\n          text\n        }\n      }\n    ]\n  }\n}\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        336,
+        -720
+      ],
+      "id": "3de94aba-9b48-4a13-812e-db42d618c2cc",
+      "name": "Build Cell Payload"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://neo4j:7474/db/neo4j/tx/commit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        560,
+        -720
+      ],
+      "id": "13863d9d-be98-4959-b104-155efe3e9478",
+      "name": "Commit Cell",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "LCdIYrdzB6vo2usW",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const newId = $node[\"Build Cell Payload\"].json.statements[0].parameters.id;\n\nconst baseWeight = 0.2;\n\nreturn [\n{\n  json: {\n    statements: [\n      {\n        statement: `\nMATCH (new:Cell {id:$newId})\n\nWITH new\n\nMATCH (prev:Cell)\nWHERE prev.text IS NOT NULL\nAND prev.id <> new.id\nAND prev.createdAt < new.createdAt\n\nWITH new, prev\nORDER BY prev.createdAt DESC\nLIMIT 1\n\nMERGE (prev)-[r:NEXT]->(new)\nSET r.weight = $weight\n        `,\n        parameters: {\n          newId,\n          weight: baseWeight\n        }\n      }\n    ]\n  }\n}\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1232,
+        -816
+      ],
+      "id": "5f35c98d-ab14-40ba-953c-cbd97a052394",
+      "name": "Build NEXT Edge"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://neo4j:7474/db/neo4j/tx/commit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1456,
+        -816
+      ],
+      "id": "813e418d-afa0-4f78-a9f6-3c8a43a4a5d4",
+      "name": "Commit NEXT Edge",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "LCdIYrdzB6vo2usW",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const embedding = $node[\"Call 'embedder'\"].json.embedding;\nconst newId = $node[\"Build Cell Payload\"].json.statements[0].parameters.id;\n\nconst k = 5;\nconst weightFactor = 0.1;\n\nif (!embedding || !Array.isArray(embedding)) {\n  return [];\n}\n\nreturn [\n{\n  json: {\n    statements: [\n      {\n        statement: `\nMATCH (new:Cell {id:$newId})\n\nCALL db.index.vector.queryNodes(\n  \"cell_embedding_index\",\n  $k,\n  $embedding\n)\nYIELD node AS neighbor, score\n\nWHERE neighbor.id <> $newId\nAND neighbor.embedding IS NOT NULL\n\nMERGE (new)-[r1:LINK]->(neighbor)\nSET r1.weight = score * $weightFactor\n\nMERGE (neighbor)-[r2:LINK]->(new)\nSET r2.weight = score * $weightFactor\n        `,\n        parameters: {\n          newId,\n          embedding,\n          k,\n          weightFactor\n        }\n      }\n    ]\n  }\n}\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        -816
+      ],
+      "id": "e154fc26-14c6-4a25-ac6d-20ae38e78b27",
+      "name": "Build Similarity Links"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://neo4j:7474/db/neo4j/tx/commit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1904,
+        -816
+      ],
+      "id": "7b6deea4-8132-4aec-98fa-9adcf7c04778",
+      "name": "Commit Similarity Links",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "LCdIYrdzB6vo2usW",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://neo4j:7474/db/neo4j/tx/commit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"statements\": [\n    {\n      \"statement\": \"MATCH (new:Cell) WHERE new.text IS NOT NULL WITH new ORDER BY new.createdAt DESC LIMIT 1 SET new.flow = 1.0\"\n    }\n  ]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2128,
+        -816
+      ],
+      "id": "c2ba68fe-4605-45c2-a51a-89c59cd613b6",
+      "name": "Inject Activation",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "LCdIYrdzB6vo2usW",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://neo4j:7474/db/neo4j/tx/commit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"statements\": [\n    {\n      \"statement\": \"MATCH (a:Cell) WHERE a.flow > 0 WITH a ORDER BY a.flow DESC LIMIT 10 MATCH (a)-[r:LINK|NEXT]->(b:Cell) WITH a, b, r, a.flow * r.weight * $flowDecay AS transferred WITH b, transferred SET b.flow = coalesce(b.flow,0) + transferred WITH b, CASE WHEN b.flow <= 0 THEN 0 ELSE b.flow / (1 + b.flow) END AS newFlow SET b.flow = newFlow\",\n      \"parameters\": {\n        \"flowDecay\": 0.85\n      }\n    }\n  ]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2352,
+        -816
+      ],
+      "id": "958a19a5-7967-432e-85a9-df04f88db847",
+      "name": "Propagation Step",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "LCdIYrdzB6vo2usW",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://neo4j:7474/db/neo4j/tx/commit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={ \"statements\":[ { \"statement\":\"MATCH (new:Cell) WHERE new.text IS NOT NULL WITH new ORDER BY new.createdAt DESC LIMIT 1 MATCH (c:Cell) WHERE c.flow > 0 WITH new, c ORDER BY c.flow DESC LIMIT 10 MATCH (c)-[:LINK|NEXT*1..2]-(n:Cell) WHERE n.text IS NOT NULL AND n.id <> new.id WITH n, max(c.flow) AS flow RETURN n.text AS text, flow ORDER BY flow DESC LIMIT 5\" } ] }",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        4144,
+        -816
+      ],
+      "id": "3f492055-618c-456e-9ce8-4344fa3134e0",
+      "name": "Recall Query",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "LCdIYrdzB6vo2usW",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = $json.results;\n\nif (!results || !results[0] || !results[0].data) {\n  return [{ json: { context: \"\" } }];\n}\n\nconst rows = results[0].data;\n\nif (!Array.isArray(rows) || rows.length === 0) {\n  return [{ json: { context: \"\" } }];\n}\n\nconst rankedContext = rows\n  .map(r => {\n    const text = r?.row?.[0] ?? \"\";\n    const rawFlow = r?.row?.[1];\n\n    let flow;\n\n    if (rawFlow === \"Infinity\" || rawFlow === Infinity) {\n      flow = Infinity;\n    } else {\n      flow = parseFloat(rawFlow);\n      if (Number.isNaN(flow)) flow = 0;\n    }\n\n    return { text, flow };\n  })\n  .filter(r => r.text !== \"\")\n  .sort((a, b) => b.flow - a.flow);\n\nconst formatted = rankedContext\n  .map(c => {\n    const score =\n      c.flow === Infinity\n        ? \"∞\"\n        : Number(c.flow).toFixed(3);\n\n    return `(${score}) ${c.text}`;\n  })\n  .join(\"\\n\");\n\nreturn [\n  {\n    json: {\n      context: formatted\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4368,
+        -816
+      ],
+      "id": "b46c9e55-8a64-4e83-82a2-f3ed38c513c6",
+      "name": "Format Context"
+    },
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "chatInput"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -112,
+        -624
+      ],
+      "id": "025c48da-3d0c-4bc9-8a5c-5d0c2704dc40",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://neo4j:7474/db/neo4j/tx/commit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"statements\": [\n    {\n      \"statement\": \"MERGE (o:OrganismState {id:'global'}) SET o.messageCount = coalesce(o.messageCount,0) + 1 RETURN o.messageCount AS count\"\n    }\n  ]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        784,
+        -720
+      ],
+      "id": "2c793d32-07c3-452a-bb9b-7dc49dca00a1",
+      "name": "Message Counter",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "LCdIYrdzB6vo2usW",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const count = $json.results?.[0]?.data?.[0]?.row?.[0] ?? 0;\n\nreturn [\n{\n  json: {\n    runSlowLoop: count % 20 === 0\n  }\n}\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1008,
+        -720
+      ],
+      "id": "0c02008f-bb9d-4804-8fd3-dd209509bab0",
+      "name": "Check Message Count"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c8180573-121c-4781-afd7-a6d354815dd0",
+              "leftValue": "={{ $json.runSlowLoop }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1232,
+        -624
+      ],
+      "id": "be53a92b-4ea6-44b3-8f90-6058a254354d",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "jsCode": "const eta = 0.08;\nconst flowThreshold = 0.01;\n\nreturn [\n{\n  json: {\n    statements: [\n      {\n        statement: `\nMATCH (a:Cell)-[r:LINK|NEXT]->(b:Cell)\nWHERE a.flow > $flowThreshold\nAND b.flow > $flowThreshold\n\nWITH a, b, r,\n     a.flow * b.flow AS signal\n\nSET r.weight =\n  r.weight +\n  ($eta * signal * r.weight * (1 - r.weight))\n\nSET r.weight =\n  CASE\n    WHEN r.weight < 0.000001 THEN 0.000001\n    WHEN r.weight > 0.999999 THEN 0.999999\n    ELSE r.weight\n  END\n        `,\n        parameters: {\n          eta,\n          flowThreshold\n        }\n      }\n    ]\n  }\n}\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1456,
+        -624
+      ],
+      "id": "ea82ec68-1ad1-4a8e-8802-8bba13442c4f",
+      "name": "Build Edge Reinforcement"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://neo4j:7474/db/neo4j/tx/commit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1680,
+        -624
+      ],
+      "id": "f1db2b7b-4074-45d3-ae3c-0dec7d8dc862",
+      "name": "Commit Edge Reinforcement",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "LCdIYrdzB6vo2usW",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const eta = 0.08;\n\nconst actualId =\n  $node[\"Build Cell Payload\"].json.statements[0].parameters.id;\n\nreturn [\n{\n  json: {\n    statements: [\n      {\n        statement: `\nMATCH (prev:Cell)-[r:NEXT]->(pred:Cell)\nWHERE prev.flow > 0\n\nMATCH (actual:Cell {id:$actualId})\n\nWITH r, pred, actual,\n\nreduce(dot = 0.0, i IN range(0, size(pred.embedding)-1) |\n  dot + pred.embedding[i] * actual.embedding[i]\n) AS dot,\n\nsqrt(\n  reduce(a = 0.0, i IN range(0, size(pred.embedding)-1) |\n    a + pred.embedding[i] * pred.embedding[i]\n  )\n) AS magA,\n\nsqrt(\n  reduce(b = 0.0, i IN range(0, size(actual.embedding)-1) |\n    b + actual.embedding[i] * actual.embedding[i]\n  )\n) AS magB,\n\nr\n\nWITH r,\nCASE\n  WHEN magA = 0 OR magB = 0 THEN 0\n  ELSE dot / (magA * magB)\nEND AS similarity\n\nSET r.weight =\n  r.weight +\n  ($eta * (similarity - r.weight) * r.weight * (1 - r.weight))\n\nSET r.weight =\n  CASE\n    WHEN r.weight < 0.000001 THEN 0.000001\n    WHEN r.weight > 0.999999 THEN 0.999999\n    ELSE r.weight\n  END\n        `,\n        parameters: {\n          actualId,\n          eta\n        }\n      }\n    ]\n  }\n}\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3696,
+        -816
+      ],
+      "id": "5d2fba73-1b3b-4794-bea3-8a431b624031",
+      "name": "Build Prediction Correction"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://neo4j:7474/db/neo4j/tx/commit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        3920,
+        -816
+      ],
+      "id": "025c4f0a-022e-45c7-9744-ddf73836fbba",
+      "name": "Commit Prediction Correction",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "LCdIYrdzB6vo2usW",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const threshold = 0.6;\nconst minClusterSize = 4;\nconst maxClusters = 5;\nconst maxDepth = 2;\n\nreturn [\n{\n  json: {\n    statements: [\n      {\n        statement: `\nMATCH (seed:Cell)\nWHERE seed.text IS NOT NULL\n\nCALL {\n  WITH seed\n  MATCH path = (seed)-[r:LINK*1..$maxDepth]->(n:Cell)\n  WHERE ALL(rel IN r WHERE rel.weight > $threshold)\n  AND n.text IS NOT NULL\n\n  WITH collect(DISTINCT n) + seed AS nodes\n  WHERE size(nodes) >= $minClusterSize\n  RETURN nodes\n}\n\nRETURN\n  [n IN nodes | n.embedding] AS embeddings,\n  [n IN nodes | n.id] AS ids\nLIMIT $maxClusters\n        `,\n        parameters: {\n          threshold,\n          minClusterSize,\n          maxClusters,\n          maxDepth\n        }\n      }\n    ]\n  }\n}\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1904,
+        -624
+      ],
+      "id": "bdbbd0dd-54fb-4d14-97cd-66fe6ce35ac9",
+      "name": "Build Abstraction Detection"
+    },
+    {
+      "parameters": {
+        "jsCode": "const result =\n  $node[\"Commit Abstraction Detection\"].json.results?.[0]?.data;\n\nif (!result || result.length === 0) {\n  return [{ json: { statements: [] } }];\n}\n\nconst embeddings = result[0].row?.[0];\nconst ids = result[0].row?.[1];\n\nif (!embeddings || embeddings.length === 0 || !ids || ids.length === 0) {\n  return [{ json: { statements: [] } }];\n}\n\nconst dimension = embeddings[0].length;\nlet centroid = new Array(dimension).fill(0);\n\nfor (const emb of embeddings) {\n  for (let i = 0; i < dimension; i++) {\n    centroid[i] += emb[i];\n  }\n}\n\nfor (let i = 0; i < dimension; i++) {\n  centroid[i] /= embeddings.length;\n}\n\nconst abstractionId =\n  Date.now().toString() +\n  \"-abs-\" +\n  Math.floor(Math.random() * 1000000).toString();\n\nreturn [\n{\n  json: {\n    statements: [\n      {\n        statement: `\nCREATE (abs:Cell {\n  id: $id,\n  embedding: $embedding,\n  weight: 1.0,\n  flow: 0.0,\n  createdAt: timestamp()\n})\n\nWITH abs\n\nUNWIND $ids AS cid\nMATCH (c:Cell {id:cid})\n\nMERGE (abs)-[r1:LINK]->(c)\nSET r1.weight = 0.1\n\nMERGE (c)-[r2:LINK]->(abs)\nSET r2.weight = 0.1\n        `,\n        parameters: {\n          id: abstractionId,\n          embedding: centroid,\n          ids\n        }\n      }\n    ]\n  }\n}\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2352,
+        -624
+      ],
+      "id": "943f03b5-c052-47bd-b650-d5550900a7a5",
+      "name": "Build Abstraction Linking"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://neo4j:7474/db/neo4j/tx/commit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2576,
+        -624
+      ],
+      "id": "ce120895-1784-4902-9f30-398981bacbe2",
+      "name": "Commit Abstraction Linking",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "LCdIYrdzB6vo2usW",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://neo4j:7474/db/neo4j/tx/commit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2128,
+        -624
+      ],
+      "id": "f156dd81-3a98-4035-be6b-8df84c942794",
+      "name": "Commit Abstraction Detection",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "LCdIYrdzB6vo2usW",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://neo4j:7474/db/neo4j/tx/commit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"statements\": [\n    {\n      \"statement\": \"MATCH (a:Cell) WHERE a.flow > 0 WITH a ORDER BY a.flow DESC LIMIT 10 MATCH (a)-[r:LINK|NEXT]->(b:Cell) WITH a, b, r, a.flow * r.weight * $flowDecay AS transferred WITH b, transferred SET b.flow = coalesce(b.flow,0) + transferred WITH b, CASE WHEN b.flow <= 0 THEN 0 ELSE b.flow / (1 + b.flow) END AS newFlow SET b.flow = newFlow\",\n      \"parameters\": {\n        \"flowDecay\": 0.85\n      }\n    }\n  ]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2576,
+        -816
+      ],
+      "id": "05c00d96-a20f-4bc1-950f-e0219176fdb0",
+      "name": "Propagation Step1",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "LCdIYrdzB6vo2usW",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://neo4j:7474/db/neo4j/tx/commit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"statements\": [\n    {\n      \"statement\": \"MATCH (a:Cell) WHERE a.flow > 0 WITH a ORDER BY a.flow DESC LIMIT 10 MATCH (a)-[r:LINK|NEXT]->(b:Cell) WITH a, b, r, a.flow * r.weight * $flowDecay AS transferred WITH b, transferred SET b.flow = coalesce(b.flow,0) + transferred WITH b, CASE WHEN b.flow <= 0 THEN 0 ELSE b.flow / (1 + b.flow) END AS newFlow SET b.flow = newFlow\",\n      \"parameters\": {\n        \"flowDecay\": 0.85\n      }\n    }\n  ]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2800,
+        -816
+      ],
+      "id": "6111fd09-11a6-4d6d-8183-455ea9ea0fb6",
+      "name": "Propagation Step2",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "LCdIYrdzB6vo2usW",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://neo4j:7474/db/neo4j/tx/commit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"statements\": [\n    {\n      \"statement\": \"MATCH (a:Cell) WHERE a.flow > 0 WITH a ORDER BY a.flow DESC LIMIT 10 MATCH (a)-[r:LINK|NEXT]->(b:Cell) WITH a, b, r, a.flow * r.weight * $flowDecay AS transferred WITH b, transferred SET b.flow = coalesce(b.flow,0) + transferred WITH b, CASE WHEN b.flow <= 0 THEN 0 ELSE b.flow / (1 + b.flow) END AS newFlow SET b.flow = newFlow\",\n      \"parameters\": {\n        \"flowDecay\": 0.85\n      }\n    }\n  ]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        3024,
+        -816
+      ],
+      "id": "2d5c61e6-0b62-4c9a-873c-6cf03cde6f7f",
+      "name": "Propagation Step3",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "LCdIYrdzB6vo2usW",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://neo4j:7474/db/neo4j/tx/commit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"statements\": [\n    {\n      \"statement\": \"MATCH (a:Cell) WHERE a.flow > 0 WITH a ORDER BY a.flow DESC LIMIT 10 MATCH (a)-[r:LINK|NEXT]->(b:Cell) WITH a, b, r, a.flow * r.weight * $flowDecay AS transferred WITH b, transferred SET b.flow = coalesce(b.flow,0) + transferred WITH b, CASE WHEN b.flow <= 0 THEN 0 ELSE b.flow / (1 + b.flow) END AS newFlow SET b.flow = newFlow\",\n      \"parameters\": {\n        \"flowDecay\": 0.85\n      }\n    }\n  ]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        3248,
+        -816
+      ],
+      "id": "02c57898-8009-46f6-b418-f236683a3738",
+      "name": "Propagation Step4",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "LCdIYrdzB6vo2usW",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://neo4j:7474/db/neo4j/tx/commit",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"statements\": [\n    {\n      \"statement\": \"MATCH (a:Cell) WHERE a.flow > 0 WITH a ORDER BY a.flow DESC LIMIT 10 MATCH (a)-[r:LINK|NEXT]->(b:Cell) WITH a, b, r, a.flow * r.weight * $flowDecay AS transferred WITH b, transferred SET b.flow = coalesce(b.flow,0) + transferred WITH b, CASE WHEN b.flow <= 0 THEN 0 ELSE b.flow / (1 + b.flow) END AS newFlow SET b.flow = newFlow\",\n      \"parameters\": {\n        \"flowDecay\": 0.85\n      }\n    }\n  ]\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        3472,
+        -816
+      ],
+      "id": "4ade11db-1f88-4ce2-86b1-d59d079b29b6",
+      "name": "Propagation Step5",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "LCdIYrdzB6vo2usW",
+          "name": "Unnamed credential"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Call 'embedder'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'embedder'": {
+      "main": [
+        [
+          {
+            "node": "Build Cell Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Cell Payload": {
+      "main": [
+        [
+          {
+            "node": "Commit Cell",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Commit Cell": {
+      "main": [
+        [
+          {
+            "node": "Message Counter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build NEXT Edge": {
+      "main": [
+        [
+          {
+            "node": "Commit NEXT Edge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Commit NEXT Edge": {
+      "main": [
+        [
+          {
+            "node": "Build Similarity Links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Similarity Links": {
+      "main": [
+        [
+          {
+            "node": "Commit Similarity Links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Commit Similarity Links": {
+      "main": [
+        [
+          {
+            "node": "Inject Activation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inject Activation": {
+      "main": [
+        [
+          {
+            "node": "Propagation Step",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Propagation Step": {
+      "main": [
+        [
+          {
+            "node": "Propagation Step1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recall Query": {
+      "main": [
+        [
+          {
+            "node": "Format Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Call 'embedder'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message Counter": {
+      "main": [
+        [
+          {
+            "node": "Check Message Count",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Message Count": {
+      "main": [
+        [
+          {
+            "node": "Build NEXT Edge",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Build Edge Reinforcement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Edge Reinforcement": {
+      "main": [
+        [
+          {
+            "node": "Commit Edge Reinforcement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Commit Edge Reinforcement": {
+      "main": [
+        [
+          {
+            "node": "Build Abstraction Detection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Prediction Correction": {
+      "main": [
+        [
+          {
+            "node": "Commit Prediction Correction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Commit Prediction Correction": {
+      "main": [
+        [
+          {
+            "node": "Recall Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Abstraction Detection": {
+      "main": [
+        [
+          {
+            "node": "Commit Abstraction Detection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Abstraction Linking": {
+      "main": [
+        [
+          {
+            "node": "Commit Abstraction Linking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Commit Abstraction Detection": {
+      "main": [
+        [
+          {
+            "node": "Build Abstraction Linking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Propagation Step1": {
+      "main": [
+        [
+          {
+            "node": "Propagation Step2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Propagation Step2": {
+      "main": [
+        [
+          {
+            "node": "Propagation Step3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Propagation Step3": {
+      "main": [
+        [
+          {
+            "node": "Propagation Step4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Propagation Step4": {
+      "main": [
+        [
+          {
+            "node": "Propagation Step5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Propagation Step5": {
+      "main": [
+        [
+          {
+            "node": "Build Prediction Correction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "06cce7a6-8fb6-46cb-9e32-1374c09a716e",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "2e7f1bf91c5686ea4b4342d6781170aa882019c9a2900f5571761946f3aca1fd"
+  },
+  "id": "ioyn4VI4jxh6D4ae",
+  "tags": []
+}

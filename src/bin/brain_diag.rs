@@ -103,6 +103,9 @@ fn sample_hash(seed: usize, i: usize) -> usize {
 
 const WEIGHT_BINS: usize = 20; // -1.0 to +1.0 in 0.1 steps
 
+// Carries a broad snapshot schema so the diagnostics view can evolve without
+// forcing every derived metric to be consumed in the same render path.
+#[allow(dead_code)]
 #[derive(Clone)]
 struct Snapshot {
     valid: bool,

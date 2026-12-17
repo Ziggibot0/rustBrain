@@ -1,10 +1,10 @@
 // ── Core data types ───────────────────────────────────────────────────
 
 use std::mem::size_of;
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 use crate::constants::*;
 use crate::config::*;
-use crate::logging::DiagSnapshot;
+use crate::util::soft_clamp;
 
 // ── Edge ──────────────────────────────────────────────────────────────
 // Edges live in EdgeArena (edges.bin). Node stores offset+count+cap into that arena.
@@ -78,16 +78,30 @@ const _: () = assert!(size_of::<EdgeHeader>() == EDGE_HEADER_SIZE);
 
 pub(crate) struct EquilibriumState {
     pub(crate) smoothed_firing_rate: f32,
+    pub(crate) smoothed_branching_ratio: f32,
+    pub(crate) smoothed_edge_growth: f32,
     pub(crate) smoothed_mean_weight: f32,
     pub(crate) smoothed_signed_weight: f32,
+    /// Leaky integral of firing-rate error (TNF-α / BDNF synaptic scaling).
+    /// Accumulates sustained silence to push threshold beyond proportional
+    /// controller saturation. Decays to prevent windup.
+    pub(crate) firing_rate_integral: f32,
+    /// Slow wake-gated recovery signal for exploratory and sensory drive.
+    /// Lets silence restore background/input drive without forcing recurrent
+    /// branch control to loosen at the same time.
+    pub(crate) recovery_drive: f32,
 }
 
 impl EquilibriumState {
     pub(crate) fn new() -> Self {
         Self {
             smoothed_firing_rate: TARGET_FIRING_RATE,
+            smoothed_branching_ratio: TARGET_BRANCHING_RATIO,
+            smoothed_edge_growth: TARGET_EDGE_GROWTH_PER_SPIKE,
             smoothed_mean_weight: TARGET_MEAN_WEIGHT,
             smoothed_signed_weight: TARGET_MEAN_WEIGHT,
+            firing_rate_integral: 0.0,
+            recovery_drive: 0.0,
         }
     }
 }
@@ -99,6 +113,8 @@ pub(crate) struct TickStats {
     pub(crate) fired:              usize,
     pub(crate) propagation_events: usize,
     pub(crate) propagation_energy: f64,
+    pub(crate) embedding_drift_total: f64,
+    pub(crate) embedding_drift_events: usize,
     pub(crate) ltd_events:         usize,
     pub(crate) ltp_events:         usize,
     pub(crate) new_edges:          usize,
@@ -113,6 +129,8 @@ pub(crate) struct WindowStats {
     pub(crate) fired:              u64,
     pub(crate) propagation_events: u64,
     pub(crate) propagation_energy: f64,
+    pub(crate) embedding_drift_total: f64,
+    pub(crate) embedding_drift_events: u64,
     pub(crate) ltd_events:         u64,
     pub(crate) ltp_events:         u64,
     pub(crate) new_edges:          u64,
@@ -135,6 +153,8 @@ impl WindowStats {
         self.wta_suppressions += ts.wta_suppressions as u64;
         self.evictions += ts.evictions as u64;
         self.wakeups += ts.wakeups as u64;
+        self.embedding_drift_total += ts.embedding_drift_total;
+        self.embedding_drift_events += ts.embedding_drift_events as u64;
         if active_count > self.max_active { self.max_active = active_count; }
         if active_count < self.min_active || self.min_active == 0 { self.min_active = active_count; }
     }
@@ -158,6 +178,28 @@ pub(crate) fn embedding_to_region(pos: &[f32; DIM]) -> u32 {
     r
 }
 
+pub(crate) fn fingerprint_indices(indices: &[usize]) -> u64 {
+    const FNV_OFFSET: u64 = 0xcbf29ce484222325;
+    const FNV_PRIME: u64 = 0x100000001b3;
+
+    if indices.is_empty() {
+        return 0;
+    }
+
+    let mut sorted = indices.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+
+    let mut hash = FNV_OFFSET;
+    hash ^= sorted.len() as u64;
+    hash = hash.wrapping_mul(FNV_PRIME);
+    for idx in sorted {
+        hash ^= idx as u64;
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
+}
+
 // ── Neuromodulators ──────────────────────────────────────────────────
 
 #[derive(Clone, Copy)]
@@ -168,46 +210,82 @@ pub(crate) struct Neuromodulators {
     pub(crate) serotonin: f32,
     pub(crate) is_sleeping: bool,
     pub(crate) expected_prediction_rate: f32, // running average for RPE (TD-error baseline)
+
+    // ── Brainstem nuclei tonic firing rates ──────────────────────────
+    // These are the CAUSE; DA/NE/5-HT concentrations are the EFFECT.
+    // Each nucleus rate represents normalized tonic firing (0–1).
+    // Sleep/wake transitions drive these rates toward their state-
+    // dependent targets; the neuromodulator concentrations follow.
+    pub(crate) lc_rate:  f32, // Locus coeruleus → NE
+    pub(crate) vta_rate: f32, // Ventral tegmental area → DA
+    pub(crate) drn_rate: f32, // Dorsal raphe nucleus → 5-HT
 }
+
+/// Brainstem nucleus transition rate — how quickly LC/VTA/DRN firing
+/// rates shift toward their sleep/wake targets. ~0.99 gives a gradual
+/// transition over ~100 ticks, matching the biological timescale of
+/// brainstem state transitions (~100–500 ms).
+const NUCLEUS_DECAY: f32 = 0.99;
 
 impl Neuromodulators {
     pub(crate) fn new() -> Self {
-        Self { dopamine: 0.1, acetylcholine: 0.1, norepinephrine: 0.1, serotonin: 0.5, is_sleeping: false, expected_prediction_rate: 0.5 }
+        Self {
+            dopamine: 0.1, acetylcholine: 0.1, norepinephrine: 0.1, serotonin: 0.5,
+            is_sleeping: false, expected_prediction_rate: 0.5,
+            // Waking tonic rates
+            lc_rate: 0.1, vta_rate: 0.1, drn_rate: 0.4,
+        }
     }
     pub(crate) fn decay(&mut self) {
-        // ── DA and NE: brainstem-dependent baselines ─────────────────
-        // During waking, DA and NE decay toward tonic baselines (0.1)
-        // set by resting VTA/LC firing. Prediction signals drive them
-        // above baseline in Phase 2b.
-        // During NREM, LC goes silent (NE base → 0) and VTA stays
-        // tonically active at an elevated rate (DA base → 0.6).
-        let (da_base, ne_base) = if self.is_sleeping {
-            (0.6_f32, 0.0_f32)
+        // ── Brainstem nuclei: continuous tonic rate dynamics ─────────
+        // Each nucleus decays toward its state-dependent target. The
+        // transition is smooth — no discrete switching. Sleep/wake is
+        // a gradual shift in brainstem firing patterns, not a boolean.
+        //
+        // NREM targets (from electrophysiology):
+        //   LC:  ~0 Hz (goes nearly silent — Aston-Jones & Bloom 1981)
+        //   VTA: elevated tonic (~0.6 — Dahan et al. 2007)
+        //   DRN: reduced but active (~0.7 — McGinty & Harper 1976)
+        //
+        // Wake targets:
+        //   LC:  tonic ~1-3 Hz (normalized 0.1)
+        //   VTA: tonic ~3-5 Hz (normalized 0.1)
+        //   DRN: tonic, modulated by LC reciprocal inhibition
+        let (lc_target, vta_target, drn_target) = if self.is_sleeping {
+            (0.0_f32, 0.6_f32, 0.7_f32)
         } else {
-            (0.1_f32, 0.1_f32)
+            // DRN-LC reciprocal inhibition: high NE (arousal/surprise)
+            // suppresses raphe firing, shifting balance toward plasticity.
+            let drn_wake = soft_clamp(0.4 - self.norepinephrine * 0.15, 0.2, 0.5, 10.0);
+            (0.1_f32, 0.1_f32, drn_wake)
         };
-        self.dopamine = da_base + (self.dopamine - da_base) * cfg().da_decay();
-        self.norepinephrine = ne_base + (self.norepinephrine - ne_base) * cfg().ne_decay();
+
+        self.lc_rate  += (lc_target  - self.lc_rate)  * (1.0 - NUCLEUS_DECAY);
+        self.vta_rate += (vta_target - self.vta_rate) * (1.0 - NUCLEUS_DECAY);
+        self.drn_rate += (drn_target - self.drn_rate) * (1.0 - NUCLEUS_DECAY);
+
+        // ── DA: released by VTA tonic firing ────────────────────────
+        // Concentration decays toward VTA rate. Phasic bursts from
+        // RPE (Phase 2b) drive DA above this baseline transiently.
+        self.dopamine = self.vta_rate + (self.dopamine - self.vta_rate) * cfg().da_decay();
+
+        // ── NE: released by LC tonic firing ─────────────────────────
+        // Concentration decays toward LC rate. Phasic bursts from
+        // surprise/novelty (Phase 2b) drive NE above baseline.
+        self.norepinephrine = self.lc_rate + (self.norepinephrine - self.lc_rate) * cfg().ne_decay();
 
         // ── ACh: driven by mismatch between NE and DA ───────────────
-        // Same formula in wake and sleep. During NREM, NE→0 drives
-        // ach_target→0, so ACh drains naturally (basal forebrain goes
-        // quiet when LC input disappears). No magic constant needed.
-        let ach_target = (self.norepinephrine / (self.dopamine + 0.1 + self.norepinephrine)).min(1.0);
+        // Basal forebrain cholinergic neurons receive excitatory input
+        // from LC (NE) and inhibitory from VTA (DA). ACh tracks the
+        // ratio. During NREM, LC→0 drives ACh→0 naturally.
+        let ach_target = self.norepinephrine / (self.dopamine + 0.1 + self.norepinephrine);
         self.acetylcholine += (ach_target - self.acetylcholine) * cfg().mismatch_ach_rate();
-        self.acetylcholine = self.acetylcholine.clamp(0.0, 1.0);
+        self.acetylcholine = soft_clamp(self.acetylcholine, 0.0, 1.0, 10.0);
 
-        // ── 5-HT: dorsal raphe baseline ─────────────────────────────
-        // During NREM, dorsal raphe maintains elevated tonic firing
-        // (moderating excitability so replay doesn't cause seizure).
-        // During waking, serotonin is currently not driven by any
-        // computation — it sits at whatever value it was initialized to.
-        // This is accurate for now: 5-HT's role is tonic gain control,
-        // which energy conservation already handles implicitly.
-        if self.is_sleeping {
-            let sht_sleep_base = 0.7_f32;
-            self.serotonin = sht_sleep_base + (self.serotonin - sht_sleep_base) * 0.98;
-        }
+        // ── 5-HT: released by DRN tonic firing ─────────────────────
+        // Concentration decays toward DRN rate. Same decay dynamics
+        // as DA/NE — no special-cased sleep/wake constants.
+        self.serotonin = self.drn_rate + (self.serotonin - self.drn_rate) * cfg().da_decay();
     }
     pub(crate) fn from_header(h: &BrainHeader) -> Self {
         Self {
@@ -217,18 +295,15 @@ impl Neuromodulators {
             serotonin: h.serotonin,
             is_sleeping: false,
             expected_prediction_rate: 0.5,
+            // Infer nucleus rates from stored concentrations
+            lc_rate: h.norepinephrine,
+            vta_rate: h.dopamine,
+            drn_rate: h.serotonin,
         }
     }
 }
 
 // ── Node classification helpers ──────────────────────────────────────
-
-#[inline]
-pub(crate) unsafe fn is_trigram(n: &Node) -> bool {
-    if n.text_len == 0 || n.modality != MOD_TEXT { return false; }
-    let text = node_text(n);
-    !text.starts_with("w:") && !text.contains(' ')
-}
 
 /// is_word_node: text node whose label starts with "w:" prefix (stored during
 /// ingestion).  Distinguishes word-level nodes from character trigrams regardless
@@ -240,28 +315,27 @@ pub(crate) unsafe fn is_word_node(n: &Node) -> bool {
     n.text[0] == b'w' && n.text[1] == b':'
 }
 
-/// Hierarchical soma leak: sensory features (trigrams, audio, video)
-/// leak fast, words leak at medium rate, episodes leak slowly,
-/// abstractions persist longest.
+/// Hierarchical soma leak: sensory features leak fast, lexical nodes hold
+/// activity longer, and unlabeled abstractions persist longest.
 /// Mirrors the rostral-caudal gradient of membrane time constants in cortex.
 #[inline]
 pub(crate) fn soma_leak_for(n: &Node) -> f32 {
-    match n.modality {
-        MOD_AUDIO | MOD_VIDEO => cfg().soma_leak_trigram(),   // fast sensory features
-        MOD_EPISODE => cfg().soma_leak_episode(),             // episodic binding
-        _ => {
-            // Text: trigrams → words → episodes → abstractions
-            if n.text_len == 0 { cfg().soma_leak_abstraction() }        // abstraction (no text)
-            else if n.text_len >= 3 && n.text[0] == b'w' && n.text[1] == b':' {
-                cfg().soma_leak_word()                                  // word node ("w:..." prefix)
-            }
-            else {
-                let has_space = n.text[..(n.text_len as usize).min(TEXT_LEN)]
-                    .iter().any(|&b| b == b' ');
-                if has_space { cfg().soma_leak_episode() } else { cfg().soma_leak_trigram() }
-            }
-        }
+    if n.text_len == 0 {
+        cfg().soma_leak_abstraction()
+    } else if n.text_len >= 3 && n.text[0] == b'w' && n.text[1] == b':' {
+        cfg().soma_leak_word()
+    } else {
+        cfg().soma_leak_trigram()
     }
+}
+
+#[derive(Default, Clone)]
+pub(crate) struct SleepReplaySummary {
+    pub(crate) replay_candidates: usize,
+    pub(crate) replayed_sequences: usize,
+    pub(crate) replay_diversity: f32,
+    pub(crate) replay_overlap: f32,
+    pub(crate) replay_hashes: Vec<u64>,
 }
 
 // ── HTTP types ────────────────────────────────────────────────────────
@@ -272,166 +346,64 @@ pub(crate) struct InputPayload {
     pub(crate) sentence: String,
 }
 
-// Internal channel message: can carry any modality
+// Internal channel message: text-only in the reduced emergence core.
 pub(crate) enum SensoryInput {
     Text(InputPayload),
-    MediaFrame(crate::media::SensoryFrame),
 }
 
 #[derive(Serialize, Clone)]
 pub(crate) struct ContextEntry { pub(crate) text: String, pub(crate) recency: u32 }
 
 #[derive(Serialize)]
-pub(crate) struct ContextOutput { pub(crate) context: Vec<ContextEntry>, pub(crate) active_count: usize, pub(crate) node_count: usize }
-
-/// Full multimodal readout — text response + cross-modal activations.
-/// Returned by `/speak` so the UI can show the brain's internal recall:
-/// which audio/video memories lit up through learned cross-modal edges.
-#[derive(Serialize, Clone, Default)]
-pub(crate) struct SpeakOutput {
-    pub(crate) text: String,
-    /// Top active audio nodes: (label, soma)
-    pub(crate) audio_nodes: Vec<(String, f32)>,
-    /// Top active video nodes: (label, soma)
-    pub(crate) video_nodes: Vec<(String, f32)>,
-    /// Mean audio activation (0..1)
-    pub(crate) audio_energy: f32,
-    /// Mean video activation (0..1)
-    pub(crate) video_energy: f32,
-    /// Structured recall moments: [{source, timestamp_s, modality, activation}]
-    /// Parsed from labels like "~aud:12.4s@kaqFzbe0D3A"
-    pub(crate) recalls: Vec<RecallMoment>,
-    /// Node indices of spoken words (for corollary discharge / efference copy).
-    /// Not serialized to HTTP — internal use only by the physics loop.
-    #[serde(skip)]
-    pub(crate) word_indices: Vec<usize>,
-}
-
-#[derive(Serialize, Clone)]
-pub(crate) struct RecallMoment {
-    pub(crate) source: String,       // file stem e.g. "kaqFzbe0D3A"
-    pub(crate) timestamp_s: f32,     // seconds into the source
-    pub(crate) modality: String,     // "audio" or "video"
-    pub(crate) activation: f32,      // soma value
-}
-
-/// Graph visualization response — top-N active nodes with their mutual edges.
-/// Returned by `/api/graph` for 3D cluster visualization.
-#[derive(Serialize, Clone, Default)]
-pub(crate) struct GraphResponse {
-    pub(crate) nodes: Vec<GraphNode>,
-    pub(crate) edges: Vec<GraphEdge>,
-}
-
-#[derive(Serialize, Clone)]
-pub(crate) struct GraphNode {
-    pub(crate) id: usize,
-    pub(crate) label: String,
-    pub(crate) soma: f32,
-    pub(crate) region: u32,
-    pub(crate) x: f32,  // first embedding dim
-    pub(crate) y: f32,  // second embedding dim
-    pub(crate) z: f32,  // third embedding dim
-}
-
-#[derive(Serialize, Clone)]
-pub(crate) struct GraphEdge {
-    pub(crate) source: usize,
-    pub(crate) target: usize,
-    pub(crate) weight: f32,
-}
-
-/// Spike raster data — recent spike events for time×neuron visualization.
-/// Each entry: (tick, node_id, modality).
-#[derive(Serialize, Clone, Default)]
-pub(crate) struct RasterResponse {
-    pub(crate) spikes: Vec<(u32, usize, u8)>,  // (tick, node_index, modality)
+pub(crate) struct ContextOutput {
+    pub(crate) tick: u32,
+    pub(crate) context: Vec<ContextEntry>,
+    pub(crate) active_count: usize,
+    pub(crate) node_count: usize,
 }
 
 pub(crate) struct Shared {
     pub(crate) context: Vec<ContextEntry>,
     pub(crate) active_count: usize,
     pub(crate) node_count: usize,
-    pub(crate) diag: DiagSnapshot,
-    pub(crate) graph: GraphResponse,
-    pub(crate) raster: RasterResponse,
 }
 
-// ── Speech telemetry ──────────────────────────────────
-// REMOVED: SpeechTelemetry was used for overengineered Levelt pipeline.
-// Speech events are now logged via write_event() in diagnostics.
-
-#[derive(Serialize, Clone, Default)]
-pub(crate) struct SpeechTelemetry {
-    pub(crate) tick: u64,
-    // Intent phase
-    pub(crate) intent_seeds_raw: usize,
-    pub(crate) intent_seeds_topk: usize,
-    pub(crate) intent_mean_soma: f32,
-
-    // Per-step generation stats
-    pub(crate) steps_attempted: usize,
-    pub(crate) steps_produced: usize,
-    pub(crate) candidates_per_step: Vec<usize>,
-    pub(crate) landscape_size_per_step: Vec<usize>,
-    pub(crate) mean_activation_per_step: Vec<f32>,
-
-    // Suppression / repetition
-    pub(crate) suppressions_applied: usize,
-    pub(crate) unique_words: usize,
-    pub(crate) total_words: usize,
-    pub(crate) repetition_ratio: f32,
-
-    // Outcome
-    pub(crate) was_silent: bool,
-    pub(crate) silent_reason: String,   // "ok" | "no_intent" | "no_candidates" | "panic"
-    pub(crate) words_produced: usize,
-
-    // Wall-clock cost
-    pub(crate) duration_us: u64,
-}
-
-// ── Health checks ─────────────────────────────────────────────────────
-
-#[derive(Serialize, Clone)]
-pub(crate) struct HealthCheck {
-    pub(crate) name: &'static str,
-    pub(crate) category: &'static str,
-    pub(crate) status: &'static str,
-    pub(crate) value: f64,
-    pub(crate) target_lo: f64,
-    pub(crate) target_hi: f64,
-    pub(crate) description: String,
-}
-
-#[derive(Serialize, Clone)]
-pub(crate) struct HealthReport {
-    pub(crate) tick: u64,
-    pub(crate) overall: String,
-    pub(crate) checks: Vec<HealthCheck>,
-}
-
-/// Live sensory preview — what the brain is currently processing.
-/// Updated from the physics thread on every consumed media frame / text input.
+/// Live sensory preview — current text being processed.
 #[derive(Clone, Default, Serialize)]
 pub(crate) struct SensoryPreview {
-    /// Latest mel-spectrogram (64 bins), if audio was present.
-    pub(crate) mel: Vec<f32>,
-    /// Current subtitle or book sentence.
+    /// Current chat/book sentence.
     pub(crate) text: String,
-    /// Media timestamp in ms.
-    pub(crate) timestamp_ms: u64,
-    /// True while a media pipeline is running.
-    pub(crate) media_active: bool,
-    /// Path to the currently-playing media file (for streaming).
-    #[serde(skip)]
-    pub(crate) media_path: String,
-    /// Latest raw RGB24 frame (VIDEO_W × VIDEO_H × 3). Not serialized.
-    #[serde(skip)]
-    pub(crate) frame_rgb: Vec<u8>,
-    /// Incremented each time a new video starts (lets JS detect video changes).
-    pub(crate) media_generation: u64,
-    /// Source stem of the currently-playing video (for filtering stale frames).
-    #[serde(skip)]
-    pub(crate) expected_source: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn fingerprint_indices_ignores_order_and_duplicates() {
+        let a = fingerprint_indices(&[7, 2, 7, 9]);
+        let b = fingerprint_indices(&[9, 7, 2]);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn fingerprint_indices_changes_with_membership() {
+        let a = fingerprint_indices(&[1, 2, 3]);
+        let b = fingerprint_indices(&[1, 2, 4]);
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn sleep_replay_summary_defaults_empty() {
+        let summary = SleepReplaySummary::default();
+        assert_eq!(summary.replay_candidates, 0);
+        assert!(summary.replay_hashes.is_empty());
+    }
+
+    #[test]
+    fn hashset_import_is_used_for_replay_hashes() {
+        let hashes: HashSet<u64> = [1_u64, 1, 2].into_iter().collect();
+        assert_eq!(hashes.len(), 2);
+    }
 }

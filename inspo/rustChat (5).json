@@ -1,0 +1,474 @@
+{
+  "name": "rustChat",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -2064,
+        -576
+      ],
+      "id": "a11b220a-cc31-4aa8-a059-7183ba4cb8ea",
+      "name": "When chat message received",
+      "webhookId": "ec6480c1-74e4-4f2e-a1a7-af26eae56e82"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:7070/input",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"text\":\"{{ $json.input }}\",\"embedding\":[]} ",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -944,
+        -288
+      ],
+      "id": "6a01b19e-fcf9-49f2-a48f-e2afecd95db6",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6beef216-007c-4d25-801d-04e8e2c8b925",
+              "name": "input",
+              "value": "={{ $json.chatInput }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1168,
+        -352
+      ],
+      "id": "9cf397df-c8e4-4f85-b0d1-8111ab2e1c49",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1984,
+        -32
+      ],
+      "id": "2113c74b-5c53-4720-a7f4-f53cf6522be3",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "xRGSkEZUCqQiQ0T6",
+          "mode": "list",
+          "cachedResultName": "carvedForYou",
+          "cachedResultUrl": "/projects/UtdR6MJLxhaZoi9q/datatables/xRGSkEZUCqQiQ0T6"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        -2064,
+        -288
+      ],
+      "id": "87b00345-5e10-495c-802c-3fa078a47211",
+      "name": "Get row(s)"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -1616,
+        -288
+      ],
+      "id": "3bf9b60e-2dae-43bb-a4eb-caaa8266a9ec",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a92aa239-8c6e-47f9-b622-b47be14709a3",
+              "name": "chatInput",
+              "value": "={{ $json.phrase }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1392,
+        -352
+      ],
+      "id": "2f3f242d-d297-4054-b048-2d1cded4d4d0",
+      "name": "Edit Fields1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:7070/input",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"text\":\"{{ $json.input }}\",\"embedding\":[]} ",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -1616,
+        -576
+      ],
+      "id": "4920cf6d-8e4e-4fc5-8180-f625b6546905",
+      "name": "HTTP Request1"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6beef216-007c-4d25-801d-04e8e2c8b925",
+              "name": "input",
+              "value": "={{ $json.chatInput }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1840,
+        -576
+      ],
+      "id": "2b67b280-0433-4219-bc17-2346449821fa",
+      "name": "Edit Fields2"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst output = [];\n\nfor (const item of items) {\n\n  const sentence = item.json.sentence;\n  if (!sentence) continue;\n\n  const words = sentence\n    .replace(/[_.,;:!?()\"]/g, \"\")\n    .toLowerCase()\n    .split(/\\s+/)\n    .filter(Boolean);\n\n  for (let i = 0; i < words.length - 1; i++) {\n\n    const phrase = words[i] + \" \" + words[i + 1];\n\n    output.push({\n      json: {\n        phrase: phrase\n      }\n    });\n\n  }\n}\n\nreturn output;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1840,
+        -288
+      ],
+      "id": "d4adfea2-9285-4567-8e8d-daac715ba708",
+      "name": "fragmenter"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:7070/input",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"texts\": $json.texts}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -768,
+        0
+      ],
+      "id": "06bf1941-43d0-4f68-94ac-5a75978d4293",
+      "name": "HTTP Request2"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6beef216-007c-4d25-801d-04e8e2c8b925",
+              "name": "texts",
+              "value": "={{ $json.sentence }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -1024,
+        -64
+      ],
+      "id": "917aeec3-fbe5-4335-b117-d22b144e7e64",
+      "name": "Edit Fields3"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "iYsDHce69oqUMI3A",
+          "mode": "list",
+          "cachedResultName": "psychology",
+          "cachedResultUrl": "/projects/UtdR6MJLxhaZoi9q/datatables/iYsDHce69oqUMI3A"
+        },
+        "returnAll": true
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        -1824,
+        -32
+      ],
+      "id": "b080f9f9-346a-4843-a8ff-9e8dfdfe032f",
+      "name": "Get row(s)1"
+    },
+    {
+      "parameters": {
+        "batchSize": 20,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -1632,
+        -32
+      ],
+      "id": "44db9ad6-c341-41cd-8d2e-1a817a17e682",
+      "name": "Loop Over Items1"
+    },
+    {
+      "parameters": {
+        "amount": 2
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -1184,
+        -80
+      ],
+      "id": "58503a78-32ca-4f64-aed3-c7b76f2e8ad5",
+      "name": "Wait",
+      "webhookId": "37a0aca4-c1e4-4597-a385-0daf5cb2f917"
+    },
+    {
+      "parameters": {
+        "fieldsToAggregate": {
+          "fieldToAggregate": [
+            {
+              "fieldToAggregate": "sentence"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        -1424,
+        -32
+      ],
+      "id": "fd0c7fea-d94b-47c4-ac10-60c854950e66",
+      "name": "Aggregate"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Get row(s)1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s)": {
+      "main": [
+        [
+          {
+            "node": "fragmenter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Edit Fields1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields1": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields2": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "fragmenter": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request2": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields3": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s)1": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items1": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Aggregate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "5883d144-b944-4d50-8923-598a8f6f1937",
+  "meta": {
+    "instanceId": "2e7f1bf91c5686ea4b4342d6781170aa882019c9a2900f5571761946f3aca1fd"
+  },
+  "id": "Ml5nXXToYHTJf0hw",
+  "tags": []
+}

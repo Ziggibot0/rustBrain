@@ -29,10 +29,23 @@
       "Bash(node -e ':*)",
       "Bash(python -m json.tool --no-ensure-ascii)",
       "Bash(py --version)",
-      "Bash(python -c ':*)"
+      "Bash(python -c ':*)",
+      "WebFetch(domain:ollama.com)",
+      "WebFetch(domain:docs.ollama.com)",
+      "Read(//c/Users/seakello/.claude/projects/c--Users-seakello-Desktop-rustBrain/**)",
+      "Bash(python3 -c \" import sys, json for line in sys.stdin: try: obj = json.loads\\(line\\) if obj.get\\('role'\\) == 'user': for c in obj.get\\('content', []\\): if isinstance\\(c, dict\\) and c.get\\('type'\\) == 'text': text = c['text'][:200] if text.strip\\(\\) and 'system-reminder' not in text: print\\(text\\) print\\('---'\\) except: pass \")",
+      "Bash(python3 -c \" import json with open\\(r'C:\\\\Users\\\\seakello\\\\.claude\\\\projects\\\\c--Users-seakello-Desktop-rustBrain\\\\2a116177-bb1c-4c49-a8e1-42b8430f54d1.jsonl', 'r', encoding='utf-8'\\) as f: for line in f: try: obj = json.loads\\(line\\) if obj.get\\('role'\\) == 'user': for c in obj.get\\('content', []\\): if isinstance\\(c, dict\\) and c.get\\('type'\\) == 'text': text = c['text'][:300] if text.strip\\(\\) and '<system-reminder>' not in text: print\\(repr\\(text[:200]\\)\\) print\\('---'\\) except: pass \")",
+      "Bash(python -c \" import json with open\\(r'C:\\\\Users\\\\seakello\\\\.claude\\\\projects\\\\c--Users-seakello-Desktop-rustBrain\\\\2a116177-bb1c-4c49-a8e1-42b8430f54d1.jsonl', 'r', encoding='utf-8'\\) as f: for line in f: try: obj = json.loads\\(line\\) if obj.get\\('role'\\) == 'user': for c in obj.get\\('content', []\\): if isinstance\\(c, dict\\) and c.get\\('type'\\) == 'text': text = c['text'][:300] if text.strip\\(\\) and '<system-reminder>' not in text: print\\(repr\\(text[:200]\\)\\) print\\('---'\\) except: pass \")",
+      "Bash(grep -oP '\"text\"\\\\s*:\\\\s*\"[^\"]{5,200}\"')",
+      "Bash(grep -n \"fn soft_clamp\\\\|fn soma_leak_for\" /c/Users/seakello/Desktop/rustBrain/src/*.rs)",
+      "Bash(python3 -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\(json.dumps\\(d, indent=2\\)\\)\")",
+      "Bash(awk 'NR==100 || NR==1000 || NR==10000 || NR==50000 || NR==100000 || NR==200000 || NR==400000 || NR==600000 || NR==720000' /c/Users/seakello/Desktop/rustBrain/logs/brain_20260408_223328.jsonl)",
+      "Bash(python3 -c \" import sys, json for line in sys.stdin: d = json.loads\\(line\\) print\\(f't={d[\\\\\"tick\\\\\"]:>7d} nodes={d[\\\\\"node_count\\\\\"]:>5d} fr={d[\\\\\"firing_rate\\\\\"]:.5f} thresh={d[\\\\\"threshold_floor\\\\\"]:.4f} noise={d[\\\\\"noise_amp\\\\\"]:.4f} input={d[\\\\\"input_strength\\\\\"]:.4f} mean_w={d[\\\\\"mean_weight\\\\\"]:.4f} mean_thr={d[\\\\\"mean_threshold\\\\\"]:.4f} mean_soma={d[\\\\\"mean_membrane\\\\\"]:.4f} refrac={d[\\\\\"refractory_count\\\\\"]:>5d} ltp_r={d[\\\\\"ltp_rate\\\\\"]:.5f} ltd_r={d[\\\\\"ltd_rate\\\\\"]:.5f} edges={d[\\\\\"total_edges\\\\\"]:>7d}'\\) \")",
+      "Bash(python3 -c ':*)"
     ],
     "additionalDirectories": [
-      "C:\\Users\\seakello\\Desktop\\rustBrain\\books\\cleaned_books"
+      "C:\\Users\\seakello\\Desktop\\rustBrain\\books\\cleaned_books",
+      "\\tmp"
     ]
   }
 }

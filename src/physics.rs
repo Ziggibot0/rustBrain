@@ -7,6 +7,62 @@ use crate::config::*;
 use crate::constants::*;
 use crate::types::*;
 use crate::util::*;
+
+#[derive(Clone, Copy)]
+struct StabilityProfile {
+    threshold_push: f32,
+    threshold_relief: f32,
+    recurrent_scale: f32,
+    exploratory_scale: f32,
+    plasticity_brake: f32,
+    ltd_boost: f32,
+    reverb_scale: f32,
+    sampling_scale: f32,
+}
+
+#[inline]
+fn stability_profile(
+    branch_pressure: f32,
+    growth_pressure: f32,
+    structural_pressure: f32,
+    underfire_relief: f32,
+) -> StabilityProfile {
+    let load = (
+        branch_pressure.max(0.0)
+        + growth_pressure.max(0.0)
+        + structural_pressure.max(0.0)
+    ).max(0.0);
+    // Keep recovery in the same currency as load instead of adding separate
+    // special-case pushes for threshold, noise, and input. Underfiring simply
+    // offsets a portion of the current recurrent load, and all controller
+    // outputs derive from that one adjusted balance signal.
+    let recovery_pressure = (-branch_pressure).max(0.0)
+        + underfire_relief.clamp(0.0, 1.0) * load;
+    let effective_load = (load - recovery_pressure).max(0.0);
+    let load_scale = 1.0 / (1.0 + effective_load);
+    let relief_scale = 1.0 - 1.0 / (1.0 + recovery_pressure);
+
+    let recurrent_floor = 0.40 + 0.15 * load_scale;
+    let recurrent_scale = (recurrent_floor
+        + (1.20 - recurrent_floor) * load_scale
+        + relief_scale * 0.08)
+        .clamp(recurrent_floor, 1.15);
+    let exploratory_scale = (0.70
+        + 0.35 * load_scale
+        + relief_scale * 0.20)
+        .clamp(0.70, 1.25);
+
+    StabilityProfile {
+        threshold_push: (1.0 - load_scale) * 0.16,
+        threshold_relief: (relief_scale * 0.04).clamp(0.0, 0.08),
+        recurrent_scale,
+        exploratory_scale,
+        plasticity_brake: (recurrent_scale * load_scale).clamp(0.2, 1.2),
+        ltd_boost: (1.0 / load_scale.sqrt().max(1e-3)).clamp(1.0, 1.8),
+        reverb_scale: (recurrent_scale * load_scale).clamp(0.2, 1.0),
+        sampling_scale: load_scale,
+    }
+}
 // ══════════════════════════════════════════════════════════════════════
 // EQUILIBRIUM UPDATER — replaces hand-tuned heuristics with physics
 // ══════════════════════════════════════════════════════════════════════
@@ -23,20 +79,21 @@ use crate::util::*;
 pub(crate) unsafe fn equilibrium_update(
     node_ptr: *mut Node, node_count: usize,
     edge_ptr: *mut Edge,
-    tick_n: u32, eq: &mut EquilibriumState,
+    tick_n: u32, recent_window: &WindowStats, is_sleeping: bool, eq: &mut EquilibriumState,
 ) {
-    if node_count < 100 { return; } // too few nodes for meaningful statistics
+    if node_count == 0 { return; }
 
     // ── Sample population firing rate + mean weight ──────────────────
     let sample_size = node_count.min(5_000);
     let step = if node_count <= sample_size { 1 } else { node_count / sample_size };
+    let start = if step > 1 { rand_usize(step) } else { 0 };
     let mut recently_fired: usize = 0;
     let mut sampled: usize = 0;
     let mut sum_w_abs: f64 = 0.0;
     let mut sum_w_signed: f64 = 0.0;
     let mut edge_count_total: usize = 0;
 
-    let mut i = 0;
+    let mut i = start;
     while i < node_count {
         let n = &*node_ptr.add(i);
         sampled += 1;
@@ -46,7 +103,12 @@ pub(crate) unsafe fn equilibrium_update(
         let ec = n.edge_count as usize;
         let off = n.edge_offset as usize;
         for ei in 0..ec {
-            let w = (*edge_ptr.add(off + ei)).weight;
+            let e = &mut *edge_ptr.add(off + ei);
+            if !e.weight.is_finite() {
+                e.weight = 0.0;
+                continue;
+            }
+            let w = e.weight;
             sum_w_abs += w.abs() as f64;
             sum_w_signed += w as f64;
             edge_count_total += 1;
@@ -57,47 +119,149 @@ pub(crate) unsafe fn equilibrium_update(
     let current_rate = if sampled > 0 { recently_fired as f32 / sampled as f32 } else { 0.0 };
     let current_mean_w = if edge_count_total > 0 { (sum_w_abs / edge_count_total as f64) as f32 } else { 0.1 };
     let current_signed_w = if edge_count_total > 0 { (sum_w_signed / edge_count_total as f64) as f32 } else { 0.1 };
+    let current_branching = if recent_window.fired > 0 {
+        recent_window.wakeups as f32 / recent_window.fired as f32
+    } else {
+        TARGET_BRANCHING_RATIO
+    };
+    let current_edge_growth = if recent_window.fired > 0 {
+        recent_window.new_edges as f32 / recent_window.fired as f32
+    } else {
+        0.0
+    };
 
     // Exponential moving average — asymmetric α for firing rate.
     // Upward spikes use α = 0.02 (~50-update window) so a single burst
     // can't dominate the estimate. Downward drift uses α = 0.1 so
     // silence is detected promptly and recovery kicks in.
-    let fr_alpha = if current_rate > eq.smoothed_firing_rate { 0.02 } else { 0.1 };
+    let fr_alpha = if current_rate > eq.smoothed_firing_rate { 0.05 } else { 0.1 };
     eq.smoothed_firing_rate += (current_rate - eq.smoothed_firing_rate) * fr_alpha;
+    let br_alpha = if current_branching > eq.smoothed_branching_ratio { 0.2 } else { 0.05 };
+    eq.smoothed_branching_ratio += (current_branching - eq.smoothed_branching_ratio) * br_alpha;
+    eq.smoothed_edge_growth += (current_edge_growth - eq.smoothed_edge_growth) * 0.1;
     eq.smoothed_mean_weight += (current_mean_w - eq.smoothed_mean_weight) * 0.1;
     eq.smoothed_signed_weight += (current_signed_w - eq.smoothed_signed_weight) * 0.1;
 
     let c = cfg();
 
     // ── 1. Firing rate → threshold_floor (proportional controller) ───
-    // If rate too high → raise threshold. If too low → lower it.
-    // Asymmetric gain: upward adjustments use a smaller gain (0.05) to
-    // prevent transient bursts (e.g. chat input) from slamming the
-    // threshold so high the network can't recover. Downward adjustments
-    // use a moderate gain (0.3) so a silent network recovers within
-    // seconds. This mirrors biological homeostatic plasticity where
-    // intrinsic excitability scales down slowly but recovers faster
-    // (Turrigiano 2008 — synaptic scaling asymmetry).
-    let rate_error = eq.smoothed_firing_rate - c.target_firing_rate();
-    let old_floor = c.threshold_floor();
-    let gain = if rate_error > 0.0 { 0.05 } else { 0.3 };
-    // Minimum floor scales with network density: denser networks need
-    // higher thresholds or noise alone can seed cascades. The per-neuron
-    // sqrt(edge_count) scaling in tick() handles individual variation;
-    // this prevents the equilibrium updater from undermining it.
+    // Homeostatic intrinsic plasticity (Turrigiano 2008): firing rate
+    // above target → raise threshold, below → lower it.
+    // Asymmetric gain: upward (0.02) is VERY slow so transient bursts don't
+    // slam threshold irrecoverably high; downward (0.4) is fast so a
+    // silent network recovers promptly (synaptic scaling asymmetry).
+    //
+    // No artificial density floor. Cascade protection comes from two
+    // local mechanisms already in the physics:
+    //   1. Energy conservation: spike budget is fixed at 3.0 regardless
+    //      of edge count, so denser neurons dilute energy per target
+    //      (3.0 / total_w). More edges = weaker per-synapse impact.
+    //   2. Per-neuron connectivity scaling in tick(): each neuron's
+    //      effective threshold scales as sqrt(edge_count / mean_ec),
+    //      so densely-connected neurons inherently resist bombardment.
+    // A global density floor is redundant with both and creates a trap
+    // where the controller can't lower threshold enough for recovery.
     let mean_ec = if sampled > 0 { edge_count_total as f32 / sampled as f32 } else { 1.0 };
     af32_store(&c.mean_ec, mean_ec);
-    let density_floor = 0.05 * mean_ec.sqrt();
-    let new_floor = (old_floor + rate_error * gain).clamp(density_floor.max(0.05), 1.0);
+    let rate_error = eq.smoothed_firing_rate - c.target_firing_rate();
+    let current_underfire_relief =
+        ((c.target_firing_rate() - current_rate) / c.target_firing_rate().max(0.01)).clamp(0.0, 1.0);
+    let branch_pressure = (eq.smoothed_branching_ratio.max(0.05) / TARGET_BRANCHING_RATIO).ln();
+    let growth_pressure = (eq.smoothed_edge_growth.max(0.001) / TARGET_EDGE_GROWTH_PER_SPIKE).ln().max(0.0);
+    let structural_pressure = (mean_ec.max(1.0) / MEAN_EC).ln().max(0.0);
+    let stability = stability_profile(
+        branch_pressure,
+        growth_pressure,
+        structural_pressure,
+        current_underfire_relief,
+    );
+    let old_floor = c.threshold_floor();
+    let gain = if rate_error > 0.0 { 0.02 } else { 0.25 };
+
+    // Leaky integral of firing-rate error (TNF-α / BDNF synaptic scaling).
+    // Real neurons accumulate slow molecular signals during sustained wake,
+    // not during NREM down states. Treat prolonged sleep or saturated bounds
+    // as anti-windup conditions: bleed the integral back toward zero instead
+    // of integrating silence as if wake homeostasis had failed.
+    let threshold_at_low_limit = old_floor <= 0.011;
+    let threshold_at_high_limit = old_floor >= 0.999;
+    let anti_windup = is_sleeping
+        || (threshold_at_low_limit && rate_error < 0.0)
+        || (threshold_at_high_limit && rate_error > 0.0);
+    if anti_windup {
+        let bleed = if is_sleeping {
+            0.8
+        } else {
+            0.95
+        };
+        eq.firing_rate_integral *= bleed;
+    } else {
+        // i_decay = 0.99 → half-life ~70 updates (~7000 ticks).
+        eq.firing_rate_integral = eq.firing_rate_integral * 0.99 + rate_error * 0.1;
+    }
+    eq.firing_rate_integral = eq.firing_rate_integral.clamp(-0.5, 0.5);
+
+    // Hard clamp, NOT soft_clamp. The sigmoid-based soft_clamp with k=10
+    // creates a bistable trap: values near the bounds get pinned there by
+    // the sigmoid's exponential tails, making the controller unable to
+    // escape 0.01 or 1.0 once it reaches them. A simple clamp preserves
+    // linear controller dynamics throughout the operating range.
+    let floor_delta = if is_sleeping {
+        // Intrinsic firing-rate homeostasis is largely suppressed during sleep.
+        // Let threshold drift gently back toward the biologic seed instead of
+        // ratcheting downward on replay-driven silence.
+        (THRESHOLD_FLOOR - old_floor) * 0.12
+    } else {
+        rate_error * gain + eq.firing_rate_integral + stability.threshold_push - stability.threshold_relief
+    };
+    let new_floor = (old_floor + floor_delta).clamp(0.01, 1.0);
     af32_store(&c.threshold_floor, new_floor);
 
-    // ── 2. Noise & input scale with threshold (ratios, not absolutes) ─
-    // Noise has a floor: cortex ALWAYS has intrinsic activity (minis, channel
-    // noise) regardless of threshold state. This prevents brain death when idle.
-    af32_store(&c.noise_amp, (new_floor * c.noise_fraction()).max(crate::constants::MIN_NOISE_AMP));
-    af32_store(&c.input_strength, new_floor * c.input_ratio());
+    // ── 2. Wake-gated recovery drive for noise & sensory ignition ─────
+    // Firing-rate homeostasis in vivo is expressed during active wake and is
+    // largely suppressed during sleep (Hengen et al. 2016). Model that here as
+    // a slow recovery signal that restores exploratory/sensory drive toward the
+    // biologic seed level during sustained wakeful silence, while leaving the
+    // threshold and recurrent branch brakes free to clamp supercritical bursts.
+    let recovery_target = if is_sleeping {
+        0.0
+    } else {
+        ((-rate_error / c.target_firing_rate().max(0.01)).clamp(0.0, 1.0))
+            .max(current_underfire_relief)
+    };
+    let recovery_alpha = if is_sleeping {
+        0.35
+    } else if recovery_target > eq.recovery_drive {
+        0.12
+    } else {
+        0.04
+    };
+    eq.recovery_drive += (recovery_target - eq.recovery_drive) * recovery_alpha;
+    eq.recovery_drive = eq.recovery_drive.clamp(0.0, 1.0);
 
-    // ── 3. STDP rate calibration for weight stationarity ─────────────
+    // ── 3. Noise & input track a baseline-clamped drive floor ────────
+    // Recovery can lift exploratory/sensory drive back toward the biologic
+    // seed floor during sustained silence, but supercritical threshold braking
+    // must NOT inflate noise or replay/input above that seed. Otherwise the
+    // controller simultaneously clamps recurrent gain and reheats the network.
+    let drive_seed = new_floor.min(THRESHOLD_FLOOR);
+    let drive_floor = drive_seed + (THRESHOLD_FLOOR - drive_seed) * eq.recovery_drive;
+    let new_noise = (drive_floor * c.noise_fraction() * stability.exploratory_scale)
+        .max(crate::constants::MIN_NOISE_AMP);
+    af32_store(&c.noise_amp, new_noise);
+    af32_store(&c.input_strength, drive_floor * c.input_ratio() * stability.recurrent_scale);
+
+    // ── 3b. Active-set entry threshold tracks noise amplitude ─────────
+    // The "meaningful depolarization" threshold must scale with intrinsic
+    // channel noise — a neuron in a noisy environment needs more charge to
+    // be distinguished from baseline fluctuations. The same Nav/Kv kinetics
+    // produce both the noise and the detection threshold.
+    // At 0.4×noise_amp, ~60% of spontaneous kicks (rand > 0.4) exceed the
+    // gate. This is the computational tracking threshold, not a physical
+    // barrier — most membrane fluctuations are worth tracking.
+    af32_store(&c.active_epsilon, (new_noise * 0.4).clamp(0.003, 0.05));
+
+    // ── 4. STDP rate calibration for weight stationarity ─────────────
     // Uses SIGNED mean weight — the actual E/I balance the network feels.
     // If signed weight drifts below target → strengthen LTP (boost ratio).
     // If above target → ease off. This is the true negative feedback loop.
@@ -121,25 +285,30 @@ pub(crate) unsafe fn equilibrium_update(
     let relative_mag_error = mag_error / target_w;
     let base_ltp = 0.015_f32;
     let ltp_adj = base_ltp * (1.0 - relative_mag_error).clamp(0.2, 3.0);
-    let new_ltp = ltp_adj.clamp(0.001, 0.1);
-    let new_ltd = (new_ltp / effective_ratio).clamp(0.0005, 0.05);
+    let new_ltp = (ltp_adj * stability.plasticity_brake).clamp(0.001, 0.1);
+    let new_ltd = ((new_ltp / effective_ratio) * stability.ltd_boost).clamp(0.0005, 0.05);
     af32_store(&c.ltp_rate, new_ltp);
     af32_store(&c.ltd_rate, new_ltd);
+    c.ltp_sample_cap.store(
+        ((LTP_SAMPLE_CAP as f32) * stability.sampling_scale).round()
+            .clamp(8.0, LTP_SAMPLE_CAP as f32) as usize,
+        std::sync::atomic::Ordering::Relaxed,
+    );
 
-    // ── 4. Soma leak hierarchy from base_half_life ───────────────────
+    // ── 5. Soma leak hierarchy from base_half_life ───────────────────
     // leak = exp(-ln2 / half_life)
     let bhl = c.base_half_life();
     let leak_from_hl = |hl: f32| -> f32 { (-0.693147 / hl).exp() };
     af32_store(&c.soma_leak_trigram,     leak_from_hl(bhl));
     af32_store(&c.soma_leak_word,        leak_from_hl(bhl * WORD_HL_MULT));
-    af32_store(&c.soma_leak_episode,     leak_from_hl(bhl * EPISODE_HL_MULT));
     af32_store(&c.soma_leak_abstraction, leak_from_hl(bhl * ABSTRACT_HL_MULT));
 
-    // ── 5. Reverb boost tracks mean weight ───────────────────────────
-    let new_reverb = (eq.smoothed_mean_weight * c.reverb_fraction()).clamp(0.0, 0.05);
+    // ── 6. Reverb boost tracks mean weight ───────────────────────────
+    let new_reverb = (eq.smoothed_mean_weight * c.reverb_fraction() * stability.reverb_scale)
+        .clamp(0.0, 0.05);
     af32_store(&c.reverb_boost, new_reverb);
 
-    // ── 6. Neurogenesis cofire_frac from firing statistics ────────────
+    // ── 7. Neurogenesis cofire_frac from firing statistics ────────────
     // Expected co-firing by chance = firing_rate (binomial mean).
     // Threshold = mean + N×σ so only statistically significant clusters
     // trigger neurogenesis.
@@ -149,13 +318,319 @@ pub(crate) unsafe fn equilibrium_update(
     let stat_threshold = (p + c.neurogenesis_sigma() * sigma).clamp(0.05, 0.50);
     af32_store(&c.neurogenesis_cofire_frac, stat_threshold);
 
-    // ── 7. Abstraction wiring weights track network norms ────────────
+    // ── 8. Abstraction wiring weights track network norms ────────────
     let mw = eq.smoothed_mean_weight.max(0.01);
     af32_store(&c.abstraction_soma_w, (mw * c.abstraction_w_ratio()).clamp(0.01, 0.5));
     af32_store(&c.abstraction_dend_w, (mw * c.abstraction_d_ratio()).clamp(0.01, 0.5));
 
-    // ── 8. Sleep prune threshold as derived relationship ─────────────
-    af32_store(&c.sleep_prune_threshold, c.target_mean_weight() * 0.04);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Mutex, MutexGuard};
+
+    use super::*;
+    use crate::config::{BrainConfig, CFG};
+
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn test_guard() -> MutexGuard<'static, ()> {
+        TEST_LOCK.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    fn build_nodes(tick_n: u32, recently_fired: usize, total: usize) -> Vec<Node> {
+        let mut nodes = vec![Node {
+            soma: 0.0,
+            dendrite: 0.0,
+            pre_dendrite: 0.0,
+            refractory: 0,
+            sign: 1,
+            _pad1: [0; 2],
+            fire_count: 0,
+            last_spike: 0,
+            region: 0,
+            pos: [0.0; DIM],
+            edge_offset: 0,
+            edge_count: 0,
+            edge_cap: 0,
+            text: [0; TEXT_LEN],
+            text_len: 0,
+            modality: MOD_TEXT,
+            _pad2: [0; 2],
+        }; total];
+
+        for node in nodes.iter_mut().take(recently_fired.min(total)) {
+            node.last_spike = tick_n - 1;
+        }
+
+        nodes
+    }
+
+    fn build_nodes_with_edges(
+        tick_n: u32,
+        recently_fired: usize,
+        total: usize,
+        edge_count: usize,
+        weight: f32,
+    ) -> (Vec<Node>, Vec<Edge>) {
+        let mut nodes = build_nodes(tick_n, recently_fired, total);
+        let edge_count = edge_count.min(total.saturating_sub(1));
+        if edge_count == 0 {
+            return (nodes, vec![Edge { target: 0, weight: 0.0 }]);
+        }
+
+        let mut edges = Vec::with_capacity(total * edge_count);
+        for (idx, node) in nodes.iter_mut().enumerate() {
+            node.edge_offset = edges.len() as u32;
+            node.edge_count = edge_count as u16;
+            node.edge_cap = edge_count as u16;
+            for edge_idx in 0..edge_count {
+                let target = (idx + edge_idx + 1) % total;
+                edges.push(Edge {
+                    target: edge_encode(target, 0),
+                    weight,
+                });
+            }
+        }
+
+        (nodes, edges)
+    }
+
+    fn run_case(
+        window: WindowStats,
+        recently_fired: usize,
+        is_sleeping: bool,
+        iterations: usize,
+    ) -> (f32, f32, f32, usize, f32, EquilibriumState) {
+        let cfg = CFG.get_or_init(BrainConfig::new);
+        cfg.reset_all();
+
+        let mut tick_n = 1_000;
+        let mut edges = vec![Edge { target: 0, weight: 0.0 }];
+        let mut eq = EquilibriumState::new();
+
+        for _ in 0..iterations.max(1) {
+            let mut nodes = build_nodes(tick_n, recently_fired, 100);
+            unsafe {
+                equilibrium_update(
+                    nodes.as_mut_ptr(),
+                    nodes.len(),
+                    edges.as_mut_ptr(),
+                    tick_n,
+                    &window,
+                    is_sleeping,
+                    &mut eq,
+                );
+            }
+            tick_n += 100;
+        }
+
+        (
+            cfg.threshold_floor(),
+            cfg.input_strength(),
+            cfg.noise_amp(),
+            cfg.ltp_sample_cap(),
+            af32_load(&cfg.reverb_boost),
+            eq,
+        )
+    }
+
+    #[test]
+    fn supercritical_windows_apply_stronger_braking_than_neutral_windows() {
+        let _guard = test_guard();
+
+        let neutral = WindowStats {
+            fired: 100,
+            wakeups: 100,
+            new_edges: 5,
+            ..Default::default()
+        };
+        let supercritical = WindowStats {
+            fired: 100,
+            wakeups: 300,
+            new_edges: 25,
+            ..Default::default()
+        };
+
+        let (neutral_floor, neutral_input, neutral_noise, neutral_ltp_cap, neutral_reverb, neutral_eq) =
+            run_case(neutral, 6, false, 4);
+        let (super_floor, super_input, super_noise, super_ltp_cap, super_reverb, super_eq) =
+            run_case(supercritical, 6, false, 4);
+
+        assert!(super_eq.smoothed_branching_ratio > neutral_eq.smoothed_branching_ratio);
+        assert!(super_eq.smoothed_edge_growth > neutral_eq.smoothed_edge_growth);
+        assert!(super_floor > neutral_floor);
+        assert!(super_input < neutral_input);
+        assert!(super_noise <= neutral_noise);
+        assert!(super_ltp_cap < neutral_ltp_cap);
+        assert!(super_reverb < neutral_reverb);
+    }
+
+    #[test]
+    fn stability_profile_uses_one_load_signal_for_all_brakes() {
+        let neutral = stability_profile(0.0, 0.0, 0.0, 0.0);
+        let hot = stability_profile(1.2, 0.8, 0.0, 0.0);
+        let relieved = stability_profile(-0.6, 0.0, 0.0, 0.0);
+
+        assert!(hot.threshold_push > neutral.threshold_push);
+        assert!(hot.recurrent_scale < neutral.recurrent_scale);
+        assert!(hot.plasticity_brake < neutral.plasticity_brake);
+        assert!(hot.reverb_scale < neutral.reverb_scale);
+        assert!(hot.sampling_scale < neutral.sampling_scale);
+        assert!(hot.ltd_boost > neutral.ltd_boost);
+        assert!(relieved.threshold_relief > neutral.threshold_relief);
+        assert!(relieved.recurrent_scale <= 1.15);
+        assert!(relieved.exploratory_scale >= neutral.exploratory_scale);
+    }
+
+    #[test]
+    fn structural_load_adds_braking_before_growth_ratio_runs_hot() {
+        let neutral = stability_profile(0.0, 0.0, 0.0, 0.0);
+        let dense = stability_profile(0.0, 0.0, (96.0 / MEAN_EC).ln(), 0.0);
+
+        assert!(dense.threshold_push > neutral.threshold_push);
+        assert!(dense.recurrent_scale < neutral.recurrent_scale);
+        assert!(dense.plasticity_brake < neutral.plasticity_brake);
+        assert!(dense.sampling_scale < neutral.sampling_scale);
+    }
+
+    #[test]
+    fn underfiring_relief_reduces_threshold_push_and_restores_exploration() {
+        let burst = stability_profile(1.2, 0.6, 0.8, 0.0);
+        let collapsed = stability_profile(1.2, 0.6, 0.8, 1.0);
+
+        assert!(collapsed.threshold_push < burst.threshold_push);
+        assert!(collapsed.threshold_relief > burst.threshold_relief);
+        assert!(collapsed.exploratory_scale > burst.exploratory_scale);
+    }
+
+    #[test]
+    fn wake_recovery_restores_drive_without_removing_branch_brakes() {
+        let _guard = test_guard();
+
+        let low_firing_supercritical = WindowStats {
+            fired: 100,
+            wakeups: 130,
+            new_edges: 6,
+            ..Default::default()
+        };
+
+        let (_wake_floor, wake_input, wake_noise, _wake_ltp_cap, _wake_reverb, wake_eq) =
+            run_case(low_firing_supercritical.clone(), 0, false, 8);
+        let (_sleep_floor, sleep_input, sleep_noise, _sleep_ltp_cap, _sleep_reverb, sleep_eq) =
+            run_case(low_firing_supercritical, 0, true, 8);
+
+        assert!(wake_eq.smoothed_branching_ratio > TARGET_BRANCHING_RATIO);
+        assert!(wake_eq.recovery_drive > sleep_eq.recovery_drive + 0.15);
+        assert!(wake_input > 0.0);
+        assert!(sleep_input > 0.0);
+        assert!(wake_noise >= crate::constants::MIN_NOISE_AMP);
+        assert!(sleep_noise >= crate::constants::MIN_NOISE_AMP);
+    }
+
+    #[test]
+    fn burst_then_collapse_recovers_noise_and_recovery_drive() {
+        let _guard = test_guard();
+
+        let cfg = CFG.get_or_init(BrainConfig::new);
+        cfg.reset_all();
+
+        let window = WindowStats {
+            fired: 100,
+            wakeups: 320,
+            new_edges: 5,
+            ..Default::default()
+        };
+
+        let mut tick_n = 1_000;
+        let mut eq = EquilibriumState::new();
+        for _ in 0..4 {
+            let (mut nodes, mut edges) = build_nodes_with_edges(tick_n, 60, 100, 96, TARGET_MEAN_WEIGHT);
+            unsafe {
+                equilibrium_update(
+                    nodes.as_mut_ptr(),
+                    nodes.len(),
+                    edges.as_mut_ptr(),
+                    tick_n,
+                    &window,
+                    false,
+                    &mut eq,
+                );
+            }
+            tick_n += 100;
+        }
+
+        let burst_noise = cfg.noise_amp();
+
+        for _ in 0..12 {
+            let (mut nodes, mut edges) = build_nodes_with_edges(tick_n, 0, 100, 96, TARGET_MEAN_WEIGHT);
+            unsafe {
+                equilibrium_update(
+                    nodes.as_mut_ptr(),
+                    nodes.len(),
+                    edges.as_mut_ptr(),
+                    tick_n,
+                    &window,
+                    false,
+                    &mut eq,
+                );
+            }
+            tick_n += 100;
+        }
+
+        assert!(cfg.noise_amp() > burst_noise);
+        assert!(eq.recovery_drive > 0.2);
+    }
+
+    #[test]
+    fn wta_drive_ratio_uses_pre_spike_soma() {
+        let ratio = wta_drive_ratio(1.2, 1.0);
+
+        assert!(ratio > 1.0);
+        assert_eq!(wta_drive_ratio(-0.05, 1.0), 0.5);
+    }
+
+    #[test]
+    fn sleep_updates_bleed_controller_state_instead_of_winding_it_up() {
+        let _guard = test_guard();
+
+        let cfg = CFG.get_or_init(BrainConfig::new);
+        cfg.reset_all();
+
+        let mut tick_n = 1_000;
+        let mut edges = vec![Edge { target: 0, weight: 0.0 }];
+        let mut eq = EquilibriumState::new();
+        eq.smoothed_firing_rate = 0.02;
+        eq.firing_rate_integral = -0.4;
+        eq.recovery_drive = 1.0;
+
+        let window = WindowStats {
+            fired: 100,
+            wakeups: 80,
+            new_edges: 4,
+            ..Default::default()
+        };
+        let mut nodes = build_nodes(tick_n, 0, 100);
+
+        unsafe {
+            equilibrium_update(
+                nodes.as_mut_ptr(),
+                nodes.len(),
+                edges.as_mut_ptr(),
+                tick_n,
+                &window,
+                true,
+                &mut eq,
+            );
+        }
+        tick_n += 100;
+
+        assert!(eq.firing_rate_integral > -0.4);
+        assert!(eq.recovery_drive < 1.0);
+        assert!(cfg.threshold_floor() > 0.1);
+        assert!(tick_n > 1_000);
+    }
+
 }
 
 // ── Abstraction neurogenesis ─────────────────────────────────────────
@@ -190,25 +665,16 @@ pub(crate) unsafe fn maybe_neurogenesis(
         if cofiring.len() < cfg().neurogenesis_min_cofire().max(threshold) { continue; }
 
         let mut centroid = [0.0f32; DIM];
+        let mut cofire_drive = 0.0f32;
         for &ci in &cofiring {
             let n = &*node_ptr.add(ci);
+            cofire_drive += n.soma.max(0.0) + n.dendrite.max(0.0);
             for d in 0..DIM { centroid[d] += n.pos[d]; }
         }
         let n_co = cofiring.len() as f32;
         for d in 0..DIM { centroid[d] /= n_co; }
         let norm: f32 = centroid.iter().map(|x| x * x).sum::<f32>().sqrt();
         if norm > 1e-9 { for x in centroid.iter_mut() { *x /= norm; } }
-
-        let mut already_exists = false;
-        for &ni in column {
-            if ni >= count { continue; }
-            let n = &*node_ptr.add(ni);
-            if n.text_len == 0 && cosine(&n.pos, &centroid) > 0.85 {
-                already_exists = true;
-                break;
-            }
-        }
-        if already_exists { continue; }
 
         if arena.count >= NODE_CAP { return; }
         let abs_key = hash64(&centroid[..8].iter()
@@ -220,14 +686,22 @@ pub(crate) unsafe fn maybe_neurogenesis(
 
         let node_ptr2 = arena.node_ptr();
         let count2 = arena.count;
+        let base_weight = cfg().initial_weight();
         for &ci in &cofiring {
-            add_edge(node_ptr2, count2, &mut arena.edges, abs_idx, ci, cfg().abstraction_soma_w(), 0);
-            add_edge(node_ptr2, count2, &mut arena.edges, ci, abs_idx, cfg().abstraction_dend_w(), 1);
+            add_edge(node_ptr2, count2, &mut arena.edges, abs_idx, ci, base_weight, 0, true);
+            add_edge(node_ptr2, count2, &mut arena.edges, ci, abs_idx, base_weight, 1, true);
         }
 
-        (*arena.node_ptr().add(abs_idx)).soma = cfg().input_strength() * 0.2;
+        let abstraction_drive = (cofire_drive / n_co.sqrt())
+            .clamp(cfg().active_epsilon(), cfg().input_strength());
+        (*arena.node_ptr().add(abs_idx)).soma = abstraction_drive;
         active.insert(abs_idx);
     }
+}
+
+#[inline]
+fn wta_drive_ratio(spike_soma: f32, threshold_floor: f32) -> f32 {
+    (spike_soma.max(0.0) / threshold_floor.max(0.01)).clamp(0.5, 4.0)
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -246,6 +720,7 @@ pub(crate) unsafe fn tick(
     stats: &mut TickStats,
 ) {
     *stats = TickStats::default();
+    let mut fired_drive: Vec<f32> = Vec::with_capacity(buf_fired.capacity().max(active.len()));
     
     // ── Phase 0: Spontaneous mEPSPs (baseline cortical activity) ─────
     // Real cortex NEVER goes silent. Spontaneous firing (~1-10 Hz resting
@@ -259,14 +734,18 @@ pub(crate) unsafe fn tick(
     // presynaptic terminals reduce spontaneous vesicle release. High ACh
     // (attention) = less noise, sharper signal. Low ACh (idle/sleep) =
     // more noise, mind wandering, replay-friendly dynamics.
+    // Bootstrap boost: small networks need higher spontaneous rate to ignite.
+    // Scale inversely with node_count: at 100 nodes → 10x boost, at 1000 → 1x.
     {
         let ach_suppression = 1.0 / (1.0 + neuro.acetylcholine);
-        let spont_n = ((node_count as f32) * cfg().spontaneous_rate() * ach_suppression) as usize;
+        let bootstrap_boost = (1000.0 / (node_count as f32).max(100.0)).min(10.0);
+        let spont_n = ((node_count as f32) * cfg().spontaneous_rate() * ach_suppression * bootstrap_boost) as usize;
         let eps = cfg().active_epsilon();
         let base_kick = cfg().noise_amp() * ach_suppression;
         for _ in 0..spont_n {
             let i = rand_usize(node_count);
             let n = &mut *node_ptr.add(i);
+            if !n.soma.is_finite() { n.soma = 0.0; }
             // Spontaneous release can occur even during refractory period
             // (mEPSPs bypass Na+ channel state), but won't cause insertion
             // into active set if neuron isn't near threshold
@@ -284,6 +763,8 @@ pub(crate) unsafe fn tick(
     for &i in active.iter() {
         if i >= node_count { buf_remove.push(i); continue; }
         let n = &mut *node_ptr.add(i);
+        if !n.soma.is_finite() { n.soma = 0.0; }
+        if !n.dendrite.is_finite() { n.dendrite = 0.0; }
         let leak = soma_leak_for(n);
 
         // ── Passive leak (always — K⁺ leak channels are voltage-independent)
@@ -299,7 +780,7 @@ pub(crate) unsafe fn tick(
         //   - Current is proportional to the driving force (V_m − E_K)
         //   - When depolarized: strong outward K⁺ current (hyperpolarizing)
         //   - Near E_K: driving force → 0, current → 0 (natural floor)
-        //   - Neuron CANNOT hyperpolarize below E_K (− 1.0)
+        //   - Neuron CANNOT hyperpolarize below E_K (−0.25)
         //   - Conductance ↑ with intracellular Ca²⁺ (fire_count)
         //
         // Combined effect: recently-fired neurons are driven toward E_K;
@@ -324,17 +805,27 @@ pub(crate) unsafe fn tick(
             n.soma += (rand_f32() - 0.5) * cfg().noise_amp() / (1.0 + neuro.acetylcholine);
         }
 
-        // ── Eviction: neuron at resting potential ─────────────────────
+        // ── Eviction: neuron near resting potential ────────────────────
         // One-sided: only soma matters (dendrite can't cause firing).
-        // Neurons below epsilon are at or below rest — they can't fire
-        // and are just passively recovering. Release them.
+        // Neurons below epsilon are near rest — they can't fire and are
+        // just passively recovering. Release them from per-tick tracking.
         // Spike propagation re-inserts via buf_wake if input arrives.
-        // Full state reset: soma/dendrite to resting, fire_count cleared
-        // (Ca²⁺ would have been pumped out during inactivity).
+        //
+        // Soma PRESERVED: the active set is a computational optimization,
+        // not physics. Membrane potential doesn't reset because a neuron
+        // stopped being tracked. When a spontaneous kick or synaptic
+        // input next arrives (Phase 0 / Phase 2), it starts from the
+        // current soma, not from zero.
+        //
+        // fire_count CLEARED: Ca²⁺ clearance (SERCA/PMCA) runs
+        // constitutively but can't be tracked per-tick for non-active
+        // neurons. By the time the neuron re-enters (hundreds of ticks),
+        // all Ca²⁺ has been pumped out. Clearing prevents stale AHP from
+        // slamming re-entrant neurons back into eviction.
         if n.soma < evict_eps {
-            n.soma = 0.0;
-            n.dendrite = 0.0;
-            n.fire_count = 0;
+            // soma untouched — physical state persists
+            n.dendrite = 0.0;  // fast-decaying compartment, ≈0 by now anyway
+            n.fire_count = 0;  // Ca²⁺ cleared during resting period
             buf_remove.push(i);
             stats.evictions += 1;
         }
@@ -343,6 +834,7 @@ pub(crate) unsafe fn tick(
 
     // ── Phase 2: Fire → propagate (with E/I sign + compartments) → LTD
     buf_fired.clear();
+    fired_drive.clear();
     buf_wake.clear();
 
     for &i in active.iter() {
@@ -367,6 +859,7 @@ pub(crate) unsafe fn tick(
 
         // ── FIRE ─────────────────────────────────────────────────────
         buf_fired.push(i);
+        fired_drive.push(n.soma.max(0.0));
         stats.fired += 1;
         let n = &mut *node_ptr.add(i);
 
@@ -389,7 +882,13 @@ pub(crate) unsafe fn tick(
         // ⇒ weaker release. release = 1/(1 + fire_count × scale).
         let stp_x = n.fire_count as f32 * cfg().stp_depression_scale();
         let spike_energy: f32 = 3.0 / (1.0 + stp_x);
-        n.soma = -0.5;
+        // Post-spike repolarization: real neurons reset to ~-70mV, just
+        // below resting potential (-65mV). The refractory period (Na⁺
+        // channel inactivation) prevents re-firing; AHP provides the
+        // additional afterhyperpolarization. A deep reset to -0.5 was
+        // burying neurons so far below threshold that they couldn't
+        // participate in reverberatory activity even after refractory ended.
+        n.soma = -0.05;
         n.dendrite = 0.0;
         n.refractory = cfg().refractory_ticks() as u8;
         n.fire_count = n.fire_count.saturating_add(cfg().fire_bump());
@@ -401,29 +900,44 @@ pub(crate) unsafe fn tick(
         // First pass: sum outgoing weight magnitudes for normalization
         let mut total_w: f32 = 0.0;
         for ei in 0..ec {
-            let e = &*edge_ptr.add(off + ei);
+            let e = &mut *edge_ptr.add(off + ei);
             let ti = edge_idx(e.target);
             if ti >= node_count { continue; }
+            if !e.weight.is_finite() {
+                e.weight = 0.0;
+                continue;
+            }
             total_w += e.weight.abs();
         }
         // Scale factor: total outgoing energy = spike_energy.
         // Each target receives its share proportional to edge weight.
+        // Newborn nodes (no edges yet) get minimum broadcast energy to bootstrap.
         let scale = if total_w > 1e-9 {
             spike_energy / total_w
-        } else { 0.0 };
+        } else { spike_energy * 0.1 };
 
         // Second pass: propagate with energy-conserving scale
         for ei in 0..ec {
-            let e = &*edge_ptr.add(off + ei);
+            let e = &mut *edge_ptr.add(off + ei);
             let ti = edge_idx(e.target);
             let comp = edge_compartment(e.target);
+            if !e.weight.is_finite() {
+                e.weight = 0.0;
+                continue;
+            }
             let w = e.weight * sign * scale;
+            if !w.is_finite() {
+                e.weight = 0.0;
+                continue;
+            }
             if ti >= node_count { continue; }
 
             stats.propagation_events += 1;
             stats.propagation_energy += w.abs() as f64;
 
             let target = &mut *node_ptr.add(ti);
+            if !target.soma.is_finite() { target.soma = 0.0; }
+            if !target.dendrite.is_finite() { target.dendrite = 0.0; }
             if comp == 0 {
                 target.soma += w;
             } else {
@@ -440,35 +954,41 @@ pub(crate) unsafe fn tick(
             }
 
             // LTD: anticausal (post before pre) → weaken.
-            // Scale per-event LTD by 1/edge_count — each synapse gets a
-            // proportional share of the depression budget. Without this,
-            // high-connectivity nodes apply LTD across all ~90 edges per
-            // spike while LTP only samples 32 peers, causing systematic
-            // weight drift toward negative.
-            let ltd_scale = 1.0 / (ec as f32).max(1.0);
+            // Exponential temporal kernel (Bi & Poo 2001): LTD magnitude
+            // decays as exp(-Δt/τ) where τ = stdp_window/3. Spikes 1 tick
+            // apart get strong depression; 30+ ticks apart get almost none.
+            // This is the real STDP kernel shape — a rectangle was causing
+            // runaway depression because every edge to a neuron that fired
+            // anywhere in the last 40 ticks got full-strength LTD.
             let target_spike = (*node_ptr.add(ti)).last_spike;
             if target_spike > 0 {
                 let dt = tick_n.saturating_sub(target_spike);
                 if dt > 0 && dt < cfg().stdp_window() {
+                    let tau = cfg().stdp_window() as f32 / 3.0;
+                    let temporal_decay = (-(dt as f32) / tau).exp();
                     // NE asymmetry: novelty boosts LTP strongly but LTD
                     // only mildly. During surprise, new causal patterns need
                     // encoding (LTP) more than anti-causal pruning (LTD).
                     // β-adrenergic effect on LTD is ~30% of LTP effect.
                     (*edge_ptr.add(off + ei)).weight =
-                        ((*edge_ptr.add(off + ei)).weight
-                         - cfg().ltd_rate() * ltd_scale * (1.0 + neuro.norepinephrine * 0.3))
-                        .clamp(-cfg().weight_cap(), cfg().weight_cap());
+                        saturate_weight(
+                            (*edge_ptr.add(off + ei)).weight
+                            - cfg().ltd_rate() * temporal_decay * (1.0 + neuro.norepinephrine * 0.3),
+                            cfg().weight_cap(),
+                        );
                     stats.ltd_events += 1;
 
                     // Embedding drift-apart: LTD separating anti-causal pairs.
                     // Gated on waking — cortical tuning curves are stable during
                     // NREM; only synaptic weights change during sleep replay.
-                    if !neuro.is_sleeping {
+                    if !neuro.is_sleeping && i != ti {
                         let drift = cfg().embed_drift() * 0.5;
-                        for d in 0..DIM {
-                            let diff = (*node_ptr.add(ti)).pos[d] - (*node_ptr.add(i)).pos[d];
-                            (*node_ptr.add(i)).pos[d] -= diff * drift;
-                            (*node_ptr.add(ti)).pos[d] += diff * drift;
+                        let src = &mut *node_ptr.add(i);
+                        let target = &mut *node_ptr.add(ti);
+                        let drift_step = embedding_step_magnitude(&mut src.pos, &mut target.pos, drift, true);
+                        if drift_step > 0.0 {
+                            stats.embedding_drift_total += drift_step as f64;
+                            stats.embedding_drift_events += 1;
                         }
                     }
                 }
@@ -483,15 +1003,18 @@ pub(crate) unsafe fn tick(
     // excitatory neurons participate (inhibitory interneurons are the
     // mechanism, not the targets of WTA).
     let wta_str = cfg().wta_inhibition();
-    let wta_max = cfg().wta_max_targets();
-    if wta_str > 0.0 && wta_max > 0 {
-        for &fi in buf_fired.iter() {
+    if wta_str > 0.0 {
+        for (&fi, &spike_soma) in buf_fired.iter().zip(fired_drive.iter()) {
             if fi >= node_count { continue; }
             let fnode = &*node_ptr.add(fi);
             if fnode.sign < 0 { continue; }              // only excitatory fires inhibit
             let col = fnode.region as usize % REGION_COUNT;
             let column = &region_index[col];
             if column.is_empty() { continue; }
+            let drive_ratio = wta_drive_ratio(spike_soma, cfg().threshold_floor());
+            let local_wta = wta_str * drive_ratio;
+            let local_cap = ((column.len() as f32) * cfg().inhibitory_ratio()).ceil() as usize;
+            if local_cap == 0 { continue; }
             // Randomize iteration start to prevent positional bias —
             // without this, neurons earlier in the column array are
             // always suppressed first, giving later-allocated neurons
@@ -505,10 +1028,10 @@ pub(crate) unsafe fn tick(
                 let cn = &mut *node_ptr.add(ci);
                 if cn.sign < 0 { continue; }              // don't suppress interneurons
                 if cn.soma <= 0.0 { continue; }           // only active competitors
-                cn.soma = (cn.soma - wta_str).max(-0.5);
+                cn.soma = (cn.soma - local_wta).max(E_K);
                 suppressed += 1;
                 stats.wta_suppressions += 1;
-                if suppressed >= wta_max { break; }
+                if suppressed >= local_cap { break; }
             }
         }
     }
@@ -543,11 +1066,14 @@ pub(crate) unsafe fn tick(
             // Negative RPE (predicting worse) → DA dip below baseline.
             // The smoothed rate is the brain's running expectation.
             let rpe = current_pred_rate - neuro.expected_prediction_rate;
-            let da_target = (0.5 + rpe * 0.5).clamp(0.0, 1.0);
+            // Sigmoid transfer function (neuronal f-I curve):
+            // VTA firing rate saturates at 0 and 1 via receptor kinetics,
+            // not hard walls. k=5 gives a smooth but responsive curve.
+            let da_target = 1.0 / (1.0 + (-5.0 * rpe).exp());
             neuro.expected_prediction_rate +=
                 (current_pred_rate - neuro.expected_prediction_rate) * 0.02;
-            neuro.dopamine += (da_target - neuro.dopamine) * (1.0 - DA_DECAY);
-            neuro.norepinephrine += (ne_target - neuro.norepinephrine) * (1.0 - NE_DECAY);
+            neuro.dopamine += (da_target - neuro.dopamine) * (1.0 - cfg().da_decay());
+            neuro.norepinephrine += (ne_target - neuro.norepinephrine) * (1.0 - cfg().ne_decay());
         }
     }
 
@@ -578,42 +1104,39 @@ pub(crate) unsafe fn tick(
             let dt = tick_n.saturating_sub(on.last_spike);
             if dt == 0 || dt >= cfg().stdp_window() { continue; }
 
-            let other_mod = on.modality;
-            let cross_modal = (cfg().enable_audio() || cfg().enable_video())
-                && si_mod != other_mod
-                && si_mod != MOD_EPISODE && other_mod != MOD_EPISODE;
+            // Exponential STDP kernel (Bi & Poo 2001): LTP magnitude
+            // decays with temporal distance, matching the LTD kernel.
+            let tau = cfg().stdp_window() as f32 / 3.0;
+            let temporal_decay = (-(dt as f32) / tau).exp();
 
-            // Cross-modal co-firing: temporal Hebbian binding across senses.
-            // Only active when multimedia modalities are enabled.
-            if cross_modal {
-                let dw = cfg().ltp_rate() * 0.5 * (1.0 + neuro.norepinephrine);
+            let _si_mod = si_mod;
+
+            // Same-modality text core: synaptic growth scales continuously with
+            // representational overlap instead of a hard similarity gate.
+            let sim = cosine(&(*node_ptr.add(other)).pos, &si_pos);
+            if sim > 0.0 {
+                // Three-factor STDP: pre-post correlation × neuromodulatory gate.
+                // NE (novelty/salience) is the sole learning rate gate.
+                // DA is NOT included here — in this model DA tracks prediction
+                // correctness, and high prediction accuracy should NOT boost
+                // learning (nothing new to encode). DA's role is reinforcement
+                // (future work), not Hebbian plasticity gating.
+                let dw = cfg().ltp_rate() * temporal_decay * sim * (1.0 + neuro.norepinephrine);
                 stats.ltp_events += 1;
-                if add_edge(node_ptr, node_count, edges, other, si, dw, 0) { stats.new_edges += 1; }
-            } else {
-                // Same-modality: use cosine similarity as before
-                let sim = cosine(&(*node_ptr.add(other)).pos, &si_pos);
-                if sim > cfg().sim_threshold() {
-                    // Three-factor STDP: pre-post correlation × neuromodulatory gate.
-                    // NE (novelty/salience) is the sole learning rate gate.
-                    // DA is NOT included here — in this model DA tracks prediction
-                    // correctness, and high prediction accuracy should NOT boost
-                    // learning (nothing new to encode). DA's role is reinforcement
-                    // (future work), not Hebbian plasticity gating.
-                    let dw = cfg().ltp_rate() * sim * (1.0 + neuro.norepinephrine);
-                    stats.ltp_events += 1;
-                    if add_edge(node_ptr, node_count, edges, other, si, dw, 0) { stats.new_edges += 1; }
+                if add_edge(node_ptr, node_count, edges, other, si, dw, 0, true) { stats.new_edges += 1; }
 
-                    // Embedding drift: co-firing pulls positions together.
-                    // Symmetric: both neurons move equally (same rate as LTD
-                    // drift-apart). Gated on waking — cortical tuning curves
-                    // are stable during NREM sleep.
-                    if !neuro.is_sleeping {
-                        let drift = cfg().embed_drift() * 0.5;
-                        for d in 0..DIM {
-                            let diff = (*node_ptr.add(other)).pos[d] - (*node_ptr.add(si)).pos[d];
-                            (*node_ptr.add(si)).pos[d] += diff * drift;
-                            (*node_ptr.add(other)).pos[d] -= diff * drift;
-                        }
+                // Embedding drift: co-firing pulls positions together.
+                // Symmetric: both neurons move equally (same rate as LTD
+                // drift-apart). Gated on waking — cortical tuning curves
+                // are stable during NREM sleep.
+                if !neuro.is_sleeping {
+                    let drift = cfg().embed_drift() * 0.5;
+                    let source = &mut *node_ptr.add(si);
+                    let other_node = &mut *node_ptr.add(other);
+                    let drift_step = embedding_step_magnitude(&mut source.pos, &mut other_node.pos, drift, false);
+                    if drift_step > 0.0 {
+                        stats.embedding_drift_total += drift_step as f64;
+                        stats.embedding_drift_events += 1;
                     }
                 }
             }
@@ -644,6 +1167,17 @@ pub(crate) unsafe fn tick(
 
 // ── Sleep consolidation ──────────────────────────────────────────────
 
+unsafe fn pull_sleep_state(node_ptr: *mut Node, count: usize, pull_to_ek: f32, dendrite_scale: f32) {
+    for ni in 0..count {
+        let n = &mut *node_ptr.add(ni);
+        if !n.soma.is_finite() { n.soma = 0.0; }
+        if !n.dendrite.is_finite() { n.dendrite = 0.0; }
+        n.soma += (E_K - n.soma) * pull_to_ek;
+        n.dendrite *= dendrite_scale;
+        n.refractory = 0;
+    }
+}
+
 pub(crate) unsafe fn sleep_cycle(
     arena: &mut Arena,
     active: &mut HashSet<usize>,
@@ -651,10 +1185,15 @@ pub(crate) unsafe fn sleep_cycle(
     replay: &VecDeque<Vec<usize>>,
     buf_remove: &mut Vec<usize>, buf_fired: &mut Vec<usize>,
     buf_wake: &mut Vec<usize>,
-) {
+) -> SleepReplaySummary {
     let mut sleep_stats = TickStats::default(); // throwaway — sleep has its own log events
     println!("[sleep] entering consolidation — {} sequences to replay", replay.len());
     active.clear();
+
+    let mut replay_summary = SleepReplaySummary {
+        replay_candidates: replay.len(),
+        ..SleepReplaySummary::default()
+    };
 
     // ── NREM neurochemistry: suppress brainstem generation, let decay converge ─
     // Setting is_sleeping = true makes decay() suppress NE/ACh generation
@@ -687,7 +1226,12 @@ pub(crate) unsafe fn sleep_cycle(
         let ec = n.edge_count as usize;
         let off = n.edge_offset as usize;
         for ei in 0..ec {
-            sum_w += (*edge_ptr.add(off + ei)).weight as f64;
+            let e = &mut *edge_ptr.add(off + ei);
+            if !e.weight.is_finite() {
+                e.weight = 0.0;
+                continue;
+            }
+            sum_w += e.weight as f64;
             edge_n += 1;
         }
     }
@@ -702,6 +1246,9 @@ pub(crate) unsafe fn sleep_cycle(
         let mut write = 0usize;
         for ei in 0..ec {
             let e = &mut *edge_ptr.add(off + ei);
+            if !e.weight.is_finite() {
+                e.weight = 0.0;
+            }
             e.weight *= shy_scale;
             if e.weight.abs() >= prune_thresh {
                 if write < ei {
@@ -713,103 +1260,140 @@ pub(crate) unsafe fn sleep_cycle(
             }
         }
         n.edge_count = write as u16;
-        // Also bleed soma toward zero — neurons don't carry waking
-        // activation into the sleep replay (down-state baseline)
-        n.soma     = 0.0;
-        n.dendrite = 0.0;
-        n.refractory = 0;
     }
+    // Bias the network toward the potassium floor before replay rather than
+    // hard-zeroing every membrane. NREM down states suppress excitability, but
+    // they are not a perfect state erase.
+    pull_sleep_state(node_ptr, count, 0.8, 0.2);
     println!("[sleep] SHY downscale complete — {} weak edges pruned", pruned);
 
-    // ── Phase 2: Replay with NREM slow-oscillation structure ─────────
-    // Real NREM slow oscillations (~0.5–1 Hz) have alternating up states
-    // (brief population firing, ~300ms) and down states (silence, ~200ms).
-    // Each replay sequence = one up state. Between sequences = down state.
+    // ── Phase 2: Replay with NREM-like up/down structure ─────────────
+    // Each replay sequence seeds an up state and is allowed to run until
+    // replay-driven spiking actually dies out. The following down state is
+    // maintained only until hyperpolarization yields silence again.
     // STDP drives consolidation naturally from spike timing — no forced
     // weight changes. Low ACh shifts the balance toward LTP during replay.
     //
-    // Recency-biased shuffled replay: recently acquired sequences are
-    // replayed with higher probability (memory consolidation gradient).
-    // We build a weighted index: sequences in the back of the deque
-    // (most recent) get higher weight.
+    // Replay order is intentionally stochastic instead of hand-biased.
+    // Real replay salience should eventually come from the network's own
+    // attractor landscape and synaptic load; until that state exists,
+    // explicit recency weighting just injects a policy.
     let n_seq = replay.len();
     let mut sleep_ticks: u32 = 0;
+    let sleep_budget = cfg().sleep_ticks();
 
-    // Build a replay order: sample with recency bias.
-    // Weight = position_from_end + 1 (recent = high weight).
-    let mut order: Vec<usize> = Vec::with_capacity(n_seq);
-    if n_seq > 0 {
-        // Simple reservoir: walk from most recent, accept with probability
-        // proportional to recency. Deterministic fallback: just reverse order
-        // so newest are replayed first.
-        order.extend((0..n_seq).rev()); // newest first
-        // Shuffle with a simple LCG seeded from tick_n for variability
-        let mut rng = (*tick_n).wrapping_add(0xDEAD_BEEF);
-        for i in (1..order.len()).rev() {
-            rng = rng.wrapping_mul(0x6C62_272E).wrapping_add(0x07BB_0142);
-            let j = (rng as usize) % (i + 1);
-            order.swap(i, j);
+    // Build a replay order from stochastic reactivation weighted by how
+    // recently the current substrate has touched each trace. This keeps
+    // replay tied to ongoing salience instead of sweeping a FIFO uniformly.
+    let recency_scale = cfg().stdp_window().max(1) as f32;
+    let mut weighted_candidates: Vec<(usize, f32)> = replay.iter().enumerate()
+        .map(|(seq_idx, indices)| {
+            let mut age_sum = 0.0_f32;
+            let mut age_n = 0usize;
+            for &idx in indices {
+                if idx >= count { continue; }
+                let last_spike = (*node_ptr.add(idx)).last_spike;
+                let age = if last_spike > 0 {
+                    tick_n.saturating_sub(last_spike) as f32
+                } else {
+                    recency_scale * 4.0
+                };
+                age_sum += age;
+                age_n += 1;
+            }
+            let mean_age = if age_n > 0 {
+                age_sum / age_n as f32
+            } else {
+                recency_scale * 4.0
+            };
+            let weight = 1.0 / (1.0 + mean_age / recency_scale);
+            (seq_idx, weight.max(0.01))
+        })
+        .collect();
+
+    let mut order: Vec<usize> = Vec::with_capacity(weighted_candidates.len());
+    let mut rng = (*tick_n).wrapping_add(0xDEAD_BEEF);
+    while !weighted_candidates.is_empty() {
+        let total_weight: f32 = weighted_candidates.iter().map(|(_, weight)| *weight).sum();
+        if total_weight <= 0.0 {
+            order.extend(weighted_candidates.drain(..).map(|(seq_idx, _)| seq_idx));
+            break;
         }
-        // Re-bias: move recent sequences (low original index in reversed order,
-        // i.e. high deque index) toward the front by partial sort isn't needed —
-        // the shuffle above gives uniform order; recency bias is applied by
-        // weighting via duplicate entries for recent sequences instead.
-        // For simplicity: replay the newest quarter twice.
-        let recent_start = n_seq.saturating_sub(n_seq / 4 + 1);
-        let extras: Vec<usize> = (recent_start..n_seq).collect();
-        order.extend(extras);
+
+        rng = rng.wrapping_mul(0x6C62_272E).wrapping_add(0x07BB_0142);
+        let mut pick = (rng as f32 / u32::MAX as f32) * total_weight;
+        let mut chosen = weighted_candidates.len() - 1;
+        for (i, (_, weight)) in weighted_candidates.iter().enumerate() {
+            pick -= *weight;
+            if pick <= 0.0 {
+                chosen = i;
+                break;
+            }
+        }
+        order.push(weighted_candidates.swap_remove(chosen).0);
     }
 
+    let mut replayed = 0usize;
+    let mut replay_hashes: Vec<u64> = Vec::new();
+    let mut replay_unique_nodes: HashSet<usize> = HashSet::new();
+    let mut replay_total_nodes = 0usize;
     for &seq_idx in &order {
         if seq_idx >= n_seq { continue; }
-        if sleep_ticks >= cfg().sleep_ticks() { break; }
+        if sleep_ticks >= sleep_budget { break; }
         if !active.is_empty() { active.clear(); }
+        replayed += 1;
 
         let indices = &replay[seq_idx];
+        replay_hashes.push(fingerprint_indices(indices));
+        replay_total_nodes += indices.len();
+        for &idx in indices {
+            replay_unique_nodes.insert(idx);
+        }
 
         // ── Up state: seed the sequence and let STDP do the work ─────
-        // Replay strength is 50% of waking input — real hippocampal
-        // sharp-wave ripple reactivation is subthreshold for many neurons,
-        // only the most strongly associated ones fire.
+        // Replay strength is intentionally weak relative to waking input.
+        // NREM sharp-wave ripple drive should bias cortical sequences toward
+        // reinstatement, not re-ignite the full waking avalanche.
         // NREM neurochemistry is maintained by decay() with is_sleeping=true:
         // DA decays toward tonic VTA floor (0.6), NE/ACh drain toward zero.
         // No re-injection needed — the decay dynamics converge naturally.
 
         for &idx in indices {
             if idx >= count { continue; }
-            (*node_ptr.add(idx)).soma = cfg().input_strength() * 0.5;
+            (*node_ptr.add(idx)).soma = cfg().input_strength() * SLEEP_REPLAY_INPUT_RATIO;
             active.insert(idx);
         }
 
-        for _ in 0..cfg().sleep_up_state_ticks() {
+        loop {
             *tick_n = tick_n.wrapping_add(1);
             sleep_ticks += 1;
             tick(node_ptr, count, arena.edges.ptr(), &mut arena.edges,
                  active, *tick_n, neuro, &arena.region_index,
                  buf_remove, buf_fired, buf_wake, &mut sleep_stats);
-            if sleep_ticks >= cfg().sleep_ticks() { break; }
+            if sleep_ticks >= sleep_budget { break; }
+            if sleep_stats.fired == 0 { break; }
         }
 
-        // ── Down state: global silence ────────────────────────────────
-        // Membrane potentials driven to zero — simulates the cortical
-        // hyperpolarization phase. Clears working memory before next
-        // replay event, preventing cross-sequence association bleed.
+        // ── Down state: global hyperpolarization ──────────────────────
+        // Pull the network toward the K+ reversal floor instead of forcing a
+        // perfect reset. This keeps down states suppressive without turning
+        // sleep into a hard boundary that erases all latent state at once.
+        // The down state persists only until suppression actually produces a
+        // silent tick, instead of consuming a hand-set duration.
         active.clear();
-        for ni in 0..count {
-            let n = &mut *node_ptr.add(ni);
-            n.soma     = 0.0;
-            n.dendrite = 0.0;
-            n.refractory = 0;
-        }
-        for _ in 0..cfg().sleep_down_state_ticks() {
+        loop {
+            pull_sleep_state(node_ptr, count, 0.9, 0.1);
             *tick_n = tick_n.wrapping_add(1);
             sleep_ticks += 1;
             // tick with empty active set — only decay/leak, no firing
             tick(node_ptr, count, arena.edges.ptr(), &mut arena.edges,
                  active, *tick_n, neuro, &arena.region_index,
                  buf_remove, buf_fired, buf_wake, &mut sleep_stats);
-            if sleep_ticks >= cfg().sleep_ticks() { break; }
+            if sleep_stats.fired == 0 { break; }
+            active.clear();
         }
+
+        if sleep_ticks >= sleep_budget { break; }
     }
 
     active.clear();
@@ -823,7 +1407,19 @@ pub(crate) unsafe fn sleep_cycle(
     // from 0.6→0.1 (VTA returns to baseline), ACh follows NE upward.
     // This creates a realistic ~50-100 tick "groggy" transition period.
     neuro.is_sleeping = false;
+    if !replay_hashes.is_empty() {
+        let unique_hashes: HashSet<u64> = replay_hashes.iter().copied().collect();
+        replay_summary.replayed_sequences = replayed;
+        replay_summary.replay_diversity = unique_hashes.len() as f32 / replay_hashes.len() as f32;
+        replay_summary.replay_overlap = if replay_total_nodes > 0 {
+            1.0 - replay_unique_nodes.len() as f32 / replay_total_nodes as f32
+        } else {
+            0.0
+        };
+        replay_summary.replay_hashes = replay_hashes;
+    }
     println!("[sleep] consolidation complete — {} ticks, {} sequences replayed",
-             sleep_ticks, order.len().min((sleep_ticks / (cfg().sleep_up_state_ticks() + cfg().sleep_down_state_ticks())) as usize + 1));
+             sleep_ticks, replayed);
+    replay_summary
 }
 

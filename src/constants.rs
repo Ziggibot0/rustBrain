@@ -26,12 +26,17 @@ pub(crate) const EDGE_HEADER_SIZE: usize = 32;
 // equilibrium — you set the target, physics finds the operating point.
 //
 // Firing rate: a PID controller adjusts threshold_floor every 100 ticks
-// to maintain target_firing_rate. noise_amp and input_strength scale
-// proportionally to threshold (they're ratios, not absolutes).
+// to maintain target_firing_rate while recurrent gain is damped when
+// branching becomes supercritical. noise_amp and input_strength are
+// derived from a biologic baseline floor plus a slow wake-gated recovery
+// drive so silence can restore ignition current without letting elevated
+// threshold braking inflate exploratory or replay drive.
 pub(crate) const TARGET_FIRING_RATE: f32 = 0.07; // desired fraction of neurons firing (5-10% is cortical sparse coding)
-pub(crate) const NOISE_FRACTION: f32     = 0.08; // noise_amp = threshold_floor * this (stochastic exploration relative to threshold)
+pub(crate) const TARGET_BRANCHING_RATIO: f32 = 1.0; // critical regime: each spike should wake roughly one future spike on average
+pub(crate) const TARGET_EDGE_GROWTH_PER_SPIKE: f32 = 0.05; // keep structural growth sparse so new wiring does not outrun stabilization
+pub(crate) const NOISE_FRACTION: f32     = 0.08; // noise_amp = baseline-clamped recovery drive floor * this (stochastic exploration relative to excitability)
 pub(crate) const MIN_NOISE_AMP: f32      = 0.015; // minimum noise floor — cortex ALWAYS has intrinsic channel noise, prevents brain death when idle
-pub(crate) const INPUT_RATIO: f32        = 4.8;  // input_strength = threshold_floor * this (~4-5x threshold guarantees reliable activation)
+pub(crate) const INPUT_RATIO: f32        = 4.0;  // input_strength = baseline-clamped recovery drive floor * this (~4x threshold still supports reliable activation without oversaturating bursts)
 
 // STDP: the LTP/LTD ratio is the real biological parameter (BCM theory).
 // The absolute magnitude auto-calibrates to maintain weight stationarity
@@ -45,7 +50,6 @@ pub(crate) const TARGET_MEAN_WEIGHT: f32 = 0.12; // homeostatic weight setpoint 
 // base_half_life sets the trigram timescale; higher levels are multiples.
 pub(crate) const BASE_HALF_LIFE: f32   = 69.0;  // trigram half-life in ticks
 pub(crate) const WORD_HL_MULT: f32     = 2.0;   // word = 2× trigram (~139 ticks)
-pub(crate) const EPISODE_HL_MULT: f32  = 14.3;  // episode = 14.3× trigram (~990 ticks)
 pub(crate) const ABSTRACT_HL_MULT: f32 = 33.5;  // abstraction = 33.5× trigram (~2310 ticks)
 
 // Reverb: boost is proportional to mean network weight, not an absolute.
@@ -65,7 +69,6 @@ pub(crate) const ABSTRACTION_D_RATIO: f32 = 1.0; // constituent→abstraction we
 // ── Fixed initial values (seeds for equilibrium seekers) ─────────────
 // These are starting points; the equilibrium updater overwrites them.
 pub(crate) const SOMA_LEAK_TRIGRAM: f32     = 0.99;
-pub(crate) const SOMA_LEAK_EPISODE: f32    = 0.9993;
 pub(crate) const SOMA_LEAK_ABSTRACTION: f32 = 0.9997;
 pub(crate) const DENDRITE_LEAK: f32 = 0.85;
 pub(crate) const REFRACTORY_TICKS: u8 = 5;
@@ -77,8 +80,8 @@ pub(crate) const WEIGHT_CAP: f32 = 1.0;
 pub(crate) const INPUT_STRENGTH: f32 = 1.2;
 pub(crate) const SIM_THRESHOLD: f32 = 0.3;
 pub(crate) const EMBED_DRIFT: f32 = 0.001;
-pub(crate) const ACTIVE_EPSILON: f32 = 0.02;
-pub(crate) const SPONTANEOUS_RATE: f32 = 0.001; // fraction of neurons receiving mEPSP kick per tick
+pub(crate) const ACTIVE_EPSILON: f32 = 0.006; // seed; equilibrium_update derives as 0.4 × noise_amp
+pub(crate) const SPONTANEOUS_RATE: f32 = 0.02; // fraction of neurons receiving mEPSP kick per tick (2% baseline preserves spontaneous ignition while reducing late wake reheating)
 pub(crate) const GLOBAL_SAMPLES: usize = 50;
 pub(crate) const ACTIVE_CAP: usize = 8192;
 pub(crate) const LTP_SAMPLE_CAP: usize = 32;
@@ -106,7 +109,9 @@ pub(crate) const INHIBITORY_THRESHOLD_RATIO: f32 = 0.8; // PV+/SST+ interneurons
 // excitatory/inhibitory and hierarchical/sequential based on co-firing.
 pub(crate) const INITIAL_WEIGHT: f32 = 0.12;   // starting weight for all new edges
                                      // (Ca²⁺-dependent K⁺ channels)
-pub(crate) const E_K: f32 = -1.0;              // K⁺ reversal potential (Nernst)
+pub(crate) const E_K: f32 = -0.25;             // K⁺ reversal potential (Nernst)
+                                     // Scaled to model operating range: rest=0, threshold≈0.25,
+                                     // so E_K ≈ 1× threshold below rest (biology: ~15mV below V_rest)
                                      // AHP current → 0 as soma → E_K
 
 // ── Short-term synaptic plasticity (Tsodyks-Markram, per-neuron) ──────
@@ -160,15 +165,6 @@ pub(crate) const MEAN_EC: f32 = 16.0;
 // limits activation spread regardless of how many nodes are active.
 // Input always enters at full strength; physics decides what survives.)
 
-// ── Modality feature flags ──────────────────────────────────────────
-// Toggle these to enable/disable audio and video processing.
-// When false, media frames are still received but audio/video nodes
-// are not created, no cross-modal edges are wired, and speak output
-// is text-only. The media pipeline code (media.rs) stays compiled
-// but dormant. Flip to true when you're ready to explore multimedia.
-pub(crate) const ENABLE_AUDIO: bool = false;
-pub(crate) const ENABLE_VIDEO: bool = false;
-
 // ── Cortical columns (region paging) ─────────────────────────────────
 pub(crate) const REGION_BITS: u32 = 12;
 pub(crate) const REGION_COUNT: usize = 1 << REGION_BITS; // 4096 columns
@@ -183,6 +179,7 @@ pub(crate) const ABSTRACTION_DEND_W: f32 = 0.12;       // seed — overwritten b
 // ── Sleep consolidation ──────────────────────────────────────────────
 pub(crate) const SLEEP_TICKS: u32 = 2_500;
 pub(crate) const REPLAY_CAP: usize = 10_000;
+pub(crate) const SLEEP_REPLAY_INPUT_RATIO: f32 = 0.25; // NREM replay should weakly bias a sequence, not re-drive the full waking avalanche
 
 // ── Homeostatic sleep pressure (Process S) ──────────────────────────
 // Biological basis: adenosine accumulates during waking proportional to
@@ -199,70 +196,16 @@ pub(crate) const REPLAY_CAP: usize = 10_000;
 //   SLEEP_ARENA_FRAC — arena fragmentation: when used slots exceed this
 //     fraction of capacity, compaction is needed (only happens in sleep).
 //
-//   SLEEP_REPLAY_DEBT — consolidation debt: when this many un-replayed
-//     sequences have accumulated since last sleep, replay is needed.
-//
-//   SLEEP_QUIET_TICKS — the brain won't sleep mid-thought. It waits for
-//     activity to settle: queue empty AND active set small AND this many
-//     ticks since last input. This is the "drowsy" transition period.
-//
-//   SLEEP_COOLDOWN_TICKS — minimum ticks between sleep cycles. Prevents
-//     the brain from sleeping again immediately after waking.
 pub(crate) const SLEEP_PRESSURE_THRESHOLD: f32 = 50.0;
 pub(crate) const SLEEP_PRESSURE_PER_LTP: f32   = 0.002;  // per edge-weight increase event
-pub(crate) const SLEEP_PRESSURE_PER_EDGE: f32  = 0.01;   // per novel edge creation
 pub(crate) const SLEEP_ARENA_FRAC: f32         = 0.70;   // 70% arena utilization → need compaction
-pub(crate) const SLEEP_REPLAY_DEBT: usize      = 2_000;  // sequences since last sleep
-pub(crate) const SLEEP_QUIET_TICKS: u32        = 2_000;  // ~2s of quiet before sleeping
-pub(crate) const SLEEP_COOLDOWN_TICKS: u32     = 10_000; // minimum wake period between naps
-// Synaptic Homeostasis (SHY): all weights scaled down each sleep cycle.
-// Strong memories survive; weak/noisy associations are suppressed.
-// Biological basis: Tononi & Cirelli SHY hypothesis; 18–20% reduction per
-// *full night* (~4–6 NREM cycles). Each cycle here is a short nap, so
-// scale is proportionally smaller: ~2% per cycle.
-pub(crate) const SLEEP_SHY_SCALE: f32 = 0.98;
-// Edges below this absolute weight after downscaling are pruned.
-// Must be well below the typical avg weight (~0.04–0.07) to avoid
-// mass deletion. Only true noise-floor edges should be pruned.
-pub(crate) const SLEEP_PRUNE_THRESHOLD: f32 = 0.005;
-// Down-state duration (global silence between replay events).
-// Real NREM slow oscillations: ~200ms silent phase; at ~1ms/tick → 12 ticks.
-pub(crate) const SLEEP_DOWN_STATE_TICKS: u32 = 12;
-// Up-state replay ticks per sequence (compressed hippocampal replay: ~100ms).
-pub(crate) const SLEEP_UP_STATE_TICKS: u32 = 8;
+// Up/down phase duration is now state-derived inside sleep_cycle().
+// Only the total sleep budget remains explicit.
 
 // ── Modality constants ───────────────────────────────────────────────
-// (not an enum — stays as raw u8 for repr(C) compat)
+// The reduced emergence core is text-only, but the node keeps a raw
+// modality byte for repr(C) compatibility and future extension.
 pub(crate) const MOD_TEXT: u8  = 0;
-pub(crate) const MOD_AUDIO: u8 = 1;
-pub(crate) const MOD_VIDEO: u8 = 2;
-pub(crate) const MOD_EPISODE: u8 = 3;
-
-// ── Speech generation ────────────────────────────────────────────────
-// Biological basis (Dell 1986 / Levelt 1999):
-//   1. Spreading activation: active nodes propagate excitation outward
-//      through positive-weight soma edges, attenuating with each hop.
-//      After N hops a graded activation landscape covers reachable nodes.
-//   2. Stochastic selection: draw the next trigram by sampling from the
-//      activation-weighted probability distribution (not argmax).
-//      Higher activation = higher probability; lower-activation candidates
-//      are still occasionally sampled — this produces natural speech errors
-//      and novel combinations, not robotic repetition.
-//   3. Context feedback: the selected node's activation is added back into
-//      the landscape (recurrent connections in Broca/Wernicke), shifting
-//      probabilities for the next selection toward locally coherent continuations.
-//
-// Temperature (SPEAK_TEMP): low → more deterministic; high → more exploratory.
-// Spread hops (SPEAK_HOPS): how far activation diffuses before sampling.
-// Spread decay (SPEAK_DECAY): attenuation per hop (synaptic drive drops with distance).
-pub(crate) const MAX_GEN_STEPS: usize = 60;  // max trigram selections (~12–15 words)
-pub(crate) const SPEAK_HOPS: usize    = 4;   // 4 hops × 0.7 decay = 24% at deepest (above noise floor)
-pub(crate) const SPEAK_DECAY: f32     = 0.7; // stronger signal per hop (was 0.5 — hop-5 was 3%, below noise)
-pub(crate) const SPEAK_TEMP: f32      = 1.5; // sampling temperature (higher = more stochastic)
-pub(crate) const EFFERENCE_ATTEN: f32 = 0.4; // ~6dB attenuation: self-speech soma = input_strength × this
-pub(crate) const EFFERENCE_DEND: f32  = 0.15; // predictive priming from efference copy
-pub(crate) const SPEECH_SUPPRESS_INIT: f32  = 0.9; // 90% AHP-like suppression on just-spoken word
-pub(crate) const SPEECH_SUPPRESS_DECAY: f32 = 0.7; // exponential recovery per generation step
 
 /// Hierarchical soma leak: word-level constant
 /// Mirrors the rostral-caudal gradient of membrane time constants in cortex.

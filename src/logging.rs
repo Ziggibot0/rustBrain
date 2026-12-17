@@ -47,6 +47,15 @@ pub(crate) struct DiagSnapshot {
     pub(crate) serotonin: f32,
     pub(crate) sleeping: bool,
     pub(crate) sleep_pressure: f32,
+    pub(crate) active_set_hash: u64,
+    pub(crate) active_set_recurrence: u32,
+    pub(crate) embedding_drift_mean: f32,
+    pub(crate) replay_candidates: u32,
+    pub(crate) replay_replayed: u32,
+    pub(crate) replay_overlap: f32,
+    pub(crate) replay_novelty: f32,
+    pub(crate) replay_diversity: f32,
+    pub(crate) replay_plasticity_delta: f32,
 
     // ── Per-window tick stats (accumulated over LOG_INTERVAL) ────────
     #[serde(flatten)]
@@ -108,6 +117,9 @@ pub(crate) struct LogEntry {
 
     // ── Homeostatic state ───────────────────────────────────────────
     pub(crate) sleep_pressure: f32,
+    pub(crate) active_set_hash: u64,
+    pub(crate) active_set_recurrence: u32,
+    pub(crate) embedding_drift_mean: f32,
     pub(crate) orphan_count: usize,
     pub(crate) dead_count: usize,
 
@@ -152,6 +164,12 @@ pub(crate) struct LogEntry {
     pub(crate) noise_amp: f32,
     pub(crate) input_strength: f32,
     pub(crate) sleeping: bool,
+    pub(crate) replay_candidates: u32,
+    pub(crate) replay_replayed: u32,
+    pub(crate) replay_overlap: f32,
+    pub(crate) replay_novelty: f32,
+    pub(crate) replay_diversity: f32,
+    pub(crate) replay_plasticity_delta: f32,
 
     // ── Event-specific payload ──────────────────────────────────────
     /// Extra data for events (e.g., sleep reason, neurogenesis count)
@@ -161,7 +179,6 @@ pub(crate) struct LogEntry {
 
 pub(crate) struct DiagLogger {
     pub(crate) writer: std::io::BufWriter<std::fs::File>,
-    pub(crate) path: String,
 }
 
 impl DiagLogger {
@@ -181,7 +198,7 @@ impl DiagLogger {
             .create(true).append(true).open(&path)?;
         let writer = std::io::BufWriter::new(file);
         println!("[log] diagnostics → {path}");
-        Ok(Self { writer, path })
+        Ok(Self { writer })
     }
 
     fn new_log_path() -> String {
@@ -278,6 +295,9 @@ impl DiagLogger {
             norepinephrine: diag.norepinephrine,
             serotonin: diag.serotonin,
             sleep_pressure: diag.sleep_pressure,
+            active_set_hash: diag.active_set_hash,
+            active_set_recurrence: diag.active_set_recurrence,
+            embedding_drift_mean: diag.embedding_drift_mean,
             orphan_count: diag.orphan_count,
             dead_count: diag.dead_count,
             sentences_ingested: diag.sentences_ingested,
@@ -304,6 +324,12 @@ impl DiagLogger {
             noise_amp: diag.noise_amp,
             input_strength: diag.input_strength,
             sleeping: diag.sleeping,
+            replay_candidates: diag.replay_candidates,
+            replay_replayed: diag.replay_replayed,
+            replay_overlap: diag.replay_overlap,
+            replay_novelty: diag.replay_novelty,
+            replay_diversity: diag.replay_diversity,
+            replay_plasticity_delta: diag.replay_plasticity_delta,
             detail,
         }
     }

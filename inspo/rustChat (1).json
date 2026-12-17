@@ -1,0 +1,232 @@
+{
+  "name": "rustChat",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -64,
+        40
+      ],
+      "id": "a11b220a-cc31-4aa8-a059-7183ba4cb8ea",
+      "name": "When chat message received",
+      "webhookId": "ec6480c1-74e4-4f2e-a1a7-af26eae56e82"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8080/input",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"text\":\"{{ $json.input }}\",\"embedding\":\"={{$json.embedding}}\"} ",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1280,
+        48
+      ],
+      "id": "6a01b19e-fcf9-49f2-a48f-e2afecd95db6",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "v7SpTAccQ77ea7Yq",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/v7SpTAccQ77ea7Yq",
+          "cachedResultName": "embedder"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chatInput": "={{ $json.chatInput }}"
+          },
+          "matchingColumns": [
+            "chatInput"
+          ],
+          "schema": [
+            {
+              "id": "chatInput",
+              "displayName": "chatInput",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        160,
+        -32
+      ],
+      "id": "016d1ee8-4d20-4efa-9eaa-b766dde11dfe",
+      "name": "Call 'embedder'"
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputEmbedding = $json.embedding; // 768-dim from embedder\n\nconst DIM_IN = inputEmbedding.length;\nconst DIM_OUT = 16;\n\n// deterministic random matrix (fixed seed behavior)\nfunction rand(i,j){\n  const x = Math.sin(i*1000 + j) * 10000;\n  return x - Math.floor(x);\n}\n\nlet out = new Array(DIM_OUT).fill(0);\n\nfor (let i=0;i<DIM_OUT;i++){\n  for (let j=0;j<DIM_IN;j++){\n    out[i] += inputEmbedding[j] * (rand(i,j) - 0.5);\n  }\n}\n\n// normalize vector\nlet norm = Math.sqrt(out.reduce((a,b)=>a+b*b,0));\nout = out.map(v => v / norm);\n\nreturn [{\n  text: $json.chatInput,\n  embedding: out\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        384,
+        -32
+      ],
+      "id": "6eeb6b12-8ecd-4dc4-bdae-fd284bc8a8b8",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        608,
+        40
+      ],
+      "id": "34a00bb6-48dd-4773-849c-1cc408d9282f",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6beef216-007c-4d25-801d-04e8e2c8b925",
+              "name": "input",
+              "value": "={{ $json.data[1].chatInput }}",
+              "type": "string"
+            },
+            {
+              "id": "fdb0bf93-e0bd-4dca-9e1b-94776a1be5bf",
+              "name": "embedding",
+              "value": "={{ $json.data[0].embedding }}",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1056,
+        40
+      ],
+      "id": "9cf397df-c8e4-4f85-b0d1-8111ab2e1c49",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "aggregate": "aggregateAllItemData",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.aggregate",
+      "typeVersion": 1,
+      "position": [
+        832,
+        40
+      ],
+      "id": "5fdc00c6-dbc2-4f0a-b200-e62f2387b92d",
+      "name": "Aggregate"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Call 'embedder'",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Call 'embedder'": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Aggregate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "886a9870-e9dc-4932-8c0e-d8c7b4284092",
+  "meta": {
+    "instanceId": "2e7f1bf91c5686ea4b4342d6781170aa882019c9a2900f5571761946f3aca1fd"
+  },
+  "id": "Ml5nXXToYHTJf0hw",
+  "tags": []
+}

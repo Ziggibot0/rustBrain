@@ -1,0 +1,1 @@
+C:\Users\seakello\Desktop\rustBrain\minimal_emergence\target\debug\libminimal_emergence.rlib: C:\Users\seakello\Desktop\rustBrain\minimal_emergence\src\core.rs C:\Users\seakello\Desktop\rustBrain\minimal_emergence\src\lib.rs C:\Users\seakello\Desktop\rustBrain\minimal_emergence\src\text.rs
