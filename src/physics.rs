@@ -1,6 +1,6 @@
 ﻿// ── Physics engine ───────────────────────────────────────────────────
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::arena::*;
 use crate::config::*;
@@ -631,6 +631,192 @@ mod tests {
         assert!(tick_n > 1_000);
     }
 
+    // ── T1.1: structural contraction (per-tick recurrent drive budget) ──
+
+    #[test]
+    fn drive_cap_makes_single_tick_crossing_unreachable() {
+        // Pure-function invariant: convergent input cannot push a resting
+        // target past cap_frac × adapted threshold in one tick.
+        let adapted = 0.25_f32;
+        let cap_frac = 0.9_f32;
+        let cap = cap_frac * adapted;
+
+        // Three convergent spikes, each individually super-threshold
+        // (0.75 = 3×θ).
+        let mut received = 0.0_f32;
+        let mut applied_total = 0.0_f32;
+        for _ in 0..3 {
+            let applied = capped_recurrent_drive(0.75, received, adapted, cap_frac);
+            assert!(applied <= cap + 1e-6,
+                "single application must not exceed budget");
+            received += applied;
+            applied_total += applied;
+        }
+        assert!((applied_total - cap).abs() < 1e-6,
+            "total drive {} must saturate exactly at the cap {}",
+            applied_total, cap);
+        assert!(received < adapted,
+            "resting target stays sub-threshold after convergent burst");
+
+        // Inhibitory drive passes through uncapped.
+        assert_eq!(capped_recurrent_drive(-0.5, 0.0, adapted, cap_frac), -0.5);
+
+        // Budget is consumed in order; later arrivals get clamped first.
+        // (Inputs must EXCEED the budget to demonstrate clamping — w below
+        // the remaining budget passes through untouched.)
+        let first = capped_recurrent_drive(0.30, 0.0, adapted, cap_frac);
+        let second = capped_recurrent_drive(0.30, first, adapted, cap_frac);
+        assert!((first - cap).abs() < 1e-6,
+            "first super-budget arrival saturates the budget exactly");
+        assert!(second.abs() < 1e-6,
+            "second arrival is fully clamped (budget exhausted)");
+        assert!((first + second - cap).abs() < 1e-6);
+
+        // Knob semantics: cap_frac >= 1 restores single-tick crossing.
+        // cap_frac = 1.0 → per-tick budget == threshold exactly (boundary
+        // crossing reachable: soma >= threshold fires).
+        let at_cap = capped_recurrent_drive(0.75, 0.0, adapted, 1.0);
+        assert!((at_cap - adapted).abs() < 1e-6,
+            "cap_frac=1 budget must equal the threshold");
+        // cap_frac = 3.0 → w passes through fully (no structural bound).
+        let uncapped = capped_recurrent_drive(0.75, 0.0, adapted, 3.0);
+        assert!((uncapped - 0.75).abs() < 1e-6);
+    }
+
+    #[test]
+    fn burst_propagation_is_bounded_under_drive_cap() {
+        // Integration test through the real tick(): a forced burst must
+        // produce a bounded wave — cap engages, targets stay sub-threshold
+        // on the burst tick, cascade propagates only across ticks, forcing
+        // stops → silence. No divergence.
+        let _guard = test_guard();
+        let cfg = CFG.get_or_init(BrainConfig::new);
+        cfg.reset_all();
+
+        // Deterministic probe: no spontaneous noise, no WTA suppression,
+        // known mean edge count so threshold arithmetic is exact.
+        use std::sync::atomic::Ordering;
+        cfg.noise_amp.store(0.0_f32.to_bits(), Ordering::SeqCst);
+        cfg.wta_inhibition.store(0.0_f32.to_bits(), Ordering::SeqCst);
+        cfg.mean_ec.store(1.0_f32.to_bits(), Ordering::SeqCst);
+
+        // 6-node network. Source 0: 4 outgoing edges (w=0.75). Source 5:
+        // 1 outgoing edge (w=0.3). Targets 1-4: 1 incoming edge each.
+        // Without the cap, source 5 alone delivers 3.0 drive per target
+        // (energy normalization: a single-edge neuron fires its target with
+        // full spike_energy) — 12× threshold. With the cap, per-tick drive
+        // is bounded to 0.9 × adapted threshold.
+        let mut nodes = build_nodes(0, 0, 6);
+        let edge_path = std::env::temp_dir()
+            .join(format!("rustbrain_t11_burst_{}.bin", std::process::id()));
+        let _ = std::fs::remove_file(&edge_path);
+        let mut edges = EdgeArena::open(edge_path.to_str().unwrap()).unwrap();
+        let node_ptr = nodes.as_mut_ptr();
+        unsafe {
+            let off0 = edges.alloc(EDGE_INITIAL_CAP);
+            let src0 = &mut *node_ptr.add(0);
+            src0.edge_offset = off0;
+            src0.edge_cap = EDGE_INITIAL_CAP;
+            src0.edge_count = 0;
+            let off5 = edges.alloc(EDGE_INITIAL_CAP);
+            let src5 = &mut *node_ptr.add(5);
+            src5.edge_offset = off5;
+            src5.edge_cap = EDGE_INITIAL_CAP;
+            src5.edge_count = 0;
+            for t in 1..=4 {
+                add_edge(node_ptr, 6, &mut edges, 0, t, 0.75, 0, true);
+            }
+            add_edge(node_ptr, 6, &mut edges, 5, 1, 0.3, 0, true);
+        }
+
+        let mut active: HashSet<usize> = [0, 5].into_iter().collect();
+        let mut neuro = Neuromodulators::new();
+        let region_index = vec![Vec::new(); REGION_COUNT];
+        let mut buf_remove = Vec::new();
+        let mut buf_fired = Vec::new();
+        let mut buf_wake = Vec::new();
+        let mut stats = TickStats::default();
+
+        // Threshold arithmetic (mirrors tick()'s adaptive threshold with
+        // mean_ec = 1.0: connectivity_scale = sqrt(edge_count)).
+        let adapted1 = cfg.threshold_floor() * (1.0_f32 / cfg.mean_ec()).sqrt();
+
+        let mut tick_n = 1_u32;
+        let mut fired_after_silence = 0_usize;
+        let edge_ptr = edges.ptr();
+
+        // Tick 1: forced burst from both sources.
+        unsafe {
+            for &s in &[0usize, 5] {
+                (*node_ptr.add(s)).soma = 1.0;
+            }
+        }
+        unsafe {
+            tick(node_ptr, 6, edge_ptr, &mut edges, &mut active, tick_n,
+                 &mut neuro, &region_index, &mut buf_remove, &mut buf_fired,
+                 &mut buf_wake, &mut stats);
+        }
+
+        // Cap engages: sources deliver far more than budget per target;
+        // targets receive exactly the budget and stay sub-threshold.
+        assert!(stats.drive_capped_events >= 2,
+            "cap must clamp convergent burst drive (got {})",
+            stats.drive_capped_events);
+        for t in 1..=4 {
+            let soma = unsafe { (*node_ptr.add(t)).soma };
+            assert!(soma < adapted1,
+                "target {} must stay sub-threshold after one tick of drive (soma={} >= {})",
+                t, soma, adapted1);
+            assert_eq!(unsafe { (*node_ptr.add(t)).fire_count }, 0,
+                "target {} fired from single-tick input — cap_frac < 1 invariant broken", t);
+        }
+        assert_eq!(stats.fired, 2,
+            "only the two forced sources fire on the burst tick");
+
+        // Ticks 2-3: sources re-fire; cross-tick accumulation pushes targets
+        // over threshold. Cascade propagates — but only at bounded rate.
+        for _ in 2..=3 {
+            tick_n += 1;
+            unsafe {
+                for &s in &[0usize, 5] {
+                    (*node_ptr.add(s)).soma = 1.0;
+                    (*node_ptr.add(s)).refractory = 0;
+                }
+            }
+            unsafe {
+                tick(node_ptr, 6, edge_ptr, &mut edges, &mut active, tick_n,
+                     &mut neuro, &region_index, &mut buf_remove, &mut buf_fired,
+                     &mut buf_wake, &mut stats);
+            }
+        }
+        // A target that fires on tick 2 has fire_count decayed back to 0 by
+        // tick 3 (Ca²⁺ clearance, no re-fire while refractory) — so track
+        // firing via last_spike (set at fire time, never decays).
+        let fired_by_tick3 = (1..=4)
+            .filter(|&t| unsafe { (*node_ptr.add(t)).last_spike } >= 2)
+            .count();
+        assert!(fired_by_tick3 >= 1,
+            "cascade must propagate across ticks via accumulation (bounded rate, not single-tick)");
+
+        // Forcing stops. Activity must decay to silence — bounded wave,
+        // not divergence.
+        for _ in 4..=25 {
+            tick_n += 1;
+            unsafe {
+                tick(node_ptr, 6, edge_ptr, &mut edges, &mut active, tick_n,
+                     &mut neuro, &region_index, &mut buf_remove, &mut buf_fired,
+                     &mut buf_wake, &mut stats);
+            }
+            fired_after_silence += stats.fired;
+            assert!(active.len() <= 6, "active set must stay bounded");
+        }
+        assert_eq!(fired_after_silence, 0,
+            "after forcing stops, activity must decay to silence (got {} firings — runaway?)",
+            fired_after_silence);
+
+        let _ = std::fs::remove_file(&edge_path);
+    }
+
 }
 
 // ── Abstraction neurogenesis ─────────────────────────────────────────
@@ -697,6 +883,30 @@ pub(crate) unsafe fn maybe_neurogenesis(
         (*arena.node_ptr().add(abs_idx)).soma = abstraction_drive;
         active.insert(abs_idx);
     }
+}
+
+/// T1.1 structural contraction: bound the positive recurrent drive one
+/// target receives per tick to `cap_frac × adapted_threshold`.
+///
+/// `received` = positive drive already applied to this target earlier in
+/// the same tick (multiple firing sources converge on one target).
+/// Inhibitory drive (w <= 0) passes through uncapped — bounding inhibition
+/// would distort E/I balance.
+///
+/// Invariant: with cap_frac < 1, a resting target cannot cross its firing
+/// threshold from a single tick of recurrent input — the per-tick recurrent
+/// operator is a contraction. Cascades still propagate, but only via
+/// multi-tick accumulation (biological temporal integration) with bounded
+/// per-generation amplification. This is a constraint, not a control: it
+/// bounds worst-case gain before any feedback loop runs, so controller
+/// oscillation (the April 2026 death) can no longer produce divergence.
+#[inline]
+pub(crate) fn capped_recurrent_drive(w: f32, received: f32, adapted_threshold: f32, cap_frac: f32) -> f32 {
+    if w <= 0.0 {
+        return w; // inhibitory drive passes through uncapped
+    }
+    let room = cap_frac * adapted_threshold - received;
+    w.min(room.max(0.0))
 }
 
 #[inline]
@@ -837,6 +1047,11 @@ pub(crate) unsafe fn tick(
     fired_drive.clear();
     buf_wake.clear();
 
+    // T1.1 structural contraction: per-target per-tick recurrent drive
+    // budget map (target index → positive drive already applied this tick).
+    // Fresh map per tick; bounded by active-set size.
+    let mut tick_drive: HashMap<usize, f32> = HashMap::new();
+
     for &i in active.iter() {
         if i >= node_count { continue; }
         let n = &*node_ptr.add(i);
@@ -925,12 +1140,36 @@ pub(crate) unsafe fn tick(
                 e.weight = 0.0;
                 continue;
             }
-            let w = e.weight * sign * scale;
+            let mut w = e.weight * sign * scale;
             if !w.is_finite() {
                 e.weight = 0.0;
                 continue;
             }
             if ti >= node_count { continue; }
+
+            // T1.1 structural contraction: per-target per-tick recurrent
+            // drive budget. All firing sources converging on one target
+            // share a single per-tick budget (cap_frac × adapted threshold);
+            // excess is clamped, not stored. cap_frac < 1 makes single-tick
+            // threshold crossing unreachable by construction — the per-tick
+            // recurrent operator is a contraction. Cascades propagate via
+            // multi-tick accumulation (bounded per-generation rate), never
+            // single-tick runaways. Inhibitory drive (w <= 0) passes through
+            // uncapped; dendritic (comp == 1) input also passes through
+            // uncapped for now (priming is a separate pathway — T1.4).
+            if w > 0.0 {
+                let tn = &*node_ptr.add(ti);
+                let tx = tn.fire_count as f32 * cfg().homeo_scale();
+                let t_conn = ((tn.edge_count as f32).max(1.0) / cfg().mean_ec()).sqrt();
+                let t_adapted = cfg().threshold_floor() * t_conn + tx / (1.0 + tx);
+                let received = *tick_drive.get(&ti).unwrap_or(&0.0);
+                let applied = capped_recurrent_drive(
+                    w, received, t_adapted, cfg().recurrence_drive_cap_frac(),
+                );
+                if applied < w { stats.drive_capped_events += 1; }
+                *tick_drive.entry(ti).or_insert(0.0) += applied;
+                w = applied;
+            }
 
             stats.propagation_events += 1;
             stats.propagation_energy += w.abs() as f64;

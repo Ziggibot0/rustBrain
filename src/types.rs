@@ -121,6 +121,9 @@ pub(crate) struct TickStats {
     pub(crate) wta_suppressions:   usize,
     pub(crate) evictions:          usize,
     pub(crate) wakeups:            usize,
+    /// T1.1: times the per-tick recurrent drive budget clamped positive
+    /// drive (structural contraction engaged).
+    pub(crate) drive_capped_events: usize,
 }
 
 #[derive(Default, Clone, Serialize)]

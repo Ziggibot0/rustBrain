@@ -45,6 +45,17 @@ pub(crate) const INPUT_RATIO: f32        = 4.0;  // input_strength = baseline-cl
 pub(crate) const LTP_LTD_RATIO: f32     = 5.0;  // LTP is 5x stronger than LTD per event (BCM-like)
 pub(crate) const TARGET_MEAN_WEIGHT: f32 = 0.12; // homeostatic weight setpoint — network self-tunes around this
 
+// ── Structural contraction (T1.1) ─────────────────────────────────────
+// Per-tick recurrent drive budget. Total positive recurrent drive a single
+// target can receive in one tick is capped at cap_frac × its adaptive
+// threshold. cap_frac < 1 makes single-tick threshold crossing unreachable
+// by construction: the per-tick recurrent operator is a contraction, so
+// divergence (runaway m) is impossible regardless of controller state.
+// This is a constraint, not a control — it bounds worst-case gain before
+// any feedback loop runs. (April 2026 death: controller oscillation +
+// depression-dominant STDP — see PROJECT_THREAD.md.)
+pub(crate) const RECURRENCE_DRIVE_CAP_FRAC: f32 = 0.9;
+
 // Membrane hierarchy: one base timescale, level multipliers are fixed
 // from neuroscience (cortical gradient: V1 ~20ms, IT ~100ms, PFC ~300ms).
 // base_half_life sets the trigram timescale; higher levels are multiples.

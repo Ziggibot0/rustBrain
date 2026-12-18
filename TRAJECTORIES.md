@@ -13,11 +13,16 @@
   public later, or public immediately).
 - **Effort**: hours. **Risk**: none.
 - **First public artifact**: public repo URL.
-- **Status**: local commit done; push pending Sean's call.
+- **Status**: DONE 2026-12-17 — public repo live at https://github.com/Ziggibot0/rustBrain
+  (full April-dated history pushed, blob-filtered via commit-tree rebuild; anonymous access
+  verified 200).
 
 ## T1 — Stabilization Revival → Persistent Brain (core technical path)
 - **What**: make the dynamics survive, then make them learn. Patch list, each independently testable:
-  1. per-column recurrent spectral radius hard cap < 1 (branching m > 1 unreachable)
+  1. structural contraction: per-target per-tick recurrent drive budget ≤ cap_frac × adaptive
+     threshold, cap_frac < 1 ⇒ single-tick branching m > 1 unreachable by construction —
+     IMPLEMENTED 2026-12-17 (physics.rs `capped_recurrent_drive`, knob
+     `recurrence_drive_cap_frac`=0.9; two tests written, build pending)
   2. three-factor conversion Δw = M(t)·e(t) — bounded eligibility trace × modulator; wire existing
      DA/NE/ACh as M (they already exist as config + physics state)
   3. k-WTA activity floor + input-current normalization + multiplicative (weight-dependent) STDP

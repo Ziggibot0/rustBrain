@@ -104,6 +104,10 @@ pub(crate) struct BrainConfig {
     pub(crate) input_ratio:            AtomicU32,
     pub(crate) ltp_ltd_ratio:          AtomicU32,
     pub(crate) target_mean_weight:     AtomicU32,
+    // T1.1 structural contraction: per-tick recurrent drive budget as a
+    // fraction of the adaptive threshold. < 1.0 ⇒ single-tick runaway is
+    // structurally unreachable (per-tick gain bounded below 1).
+    pub(crate) recurrence_drive_cap_frac: AtomicU32,
     pub(crate) base_half_life:         AtomicU32,
     pub(crate) reverb_fraction:        AtomicU32,
     pub(crate) neurogenesis_sigma:     AtomicU32,
@@ -185,6 +189,7 @@ impl BrainConfig {
             input_ratio:            AtomicU32::new(INPUT_RATIO.to_bits()),
             ltp_ltd_ratio:          AtomicU32::new(LTP_LTD_RATIO.to_bits()),
             target_mean_weight:     AtomicU32::new(TARGET_MEAN_WEIGHT.to_bits()),
+            recurrence_drive_cap_frac: AtomicU32::new(RECURRENCE_DRIVE_CAP_FRAC.to_bits()),
             base_half_life:         AtomicU32::new(BASE_HALF_LIFE.to_bits()),
             reverb_fraction:        AtomicU32::new(REVERB_FRACTION.to_bits()),
             neurogenesis_sigma:     AtomicU32::new(NEUROGENESIS_SIGMA.to_bits()),
@@ -285,6 +290,7 @@ impl BrainConfig {
             "input_ratio"          => &self.input_ratio,
             "ltp_ltd_ratio"        => &self.ltp_ltd_ratio,
             "target_mean_weight"   => &self.target_mean_weight,
+            "recurrence_drive_cap_frac" => &self.recurrence_drive_cap_frac,
             "base_half_life"       => &self.base_half_life,
             "reverb_fraction"      => &self.reverb_fraction,
             "neurogenesis_sigma"   => &self.neurogenesis_sigma,
@@ -330,6 +336,7 @@ impl BrainConfig {
             ParamMeta { name: "input_ratio", value: af32_load(&self.input_ratio) as f64, default: INPUT_RATIO as f64, min: 2.0, max: 10.0, step: 0.2, category: "Equilibrium", description: "Sensory/replay ignition current as a multiple of the baseline-clamped recovery drive floor.", kind: "f32", derived: false },
             ParamMeta { name: "ltp_ltd_ratio", value: af32_load(&self.ltp_ltd_ratio) as f64, default: LTP_LTD_RATIO as f64, min: 1.0, max: 20.0, step: 0.5, category: "Equilibrium", description: "LTP/LTD strength ratio (BCM theory). Absolute rates auto-calibrate.", kind: "f32", derived: false },
             ParamMeta { name: "target_mean_weight", value: af32_load(&self.target_mean_weight) as f64, default: TARGET_MEAN_WEIGHT as f64, min: 0.02, max: 0.50, step: 0.01, category: "Equilibrium", description: "Homeostatic weight setpoint. STDP rates self-tune around this.", kind: "f32", derived: false },
+            ParamMeta { name: "recurrence_drive_cap_frac", value: af32_load(&self.recurrence_drive_cap_frac) as f64, default: RECURRENCE_DRIVE_CAP_FRAC as f64, min: 0.1, max: 1.5, step: 0.05, category: "Structure", description: "T1.1 structural contraction: per-target per-tick recurrent drive capped at this × adaptive threshold. Below 1.0, single-tick runaway is unreachable by construction. Free parameter — the brain tunes thresholds, this tunes the bound.", kind: "f32", derived: false },
             ParamMeta { name: "base_half_life", value: af32_load(&self.base_half_life) as f64, default: BASE_HALF_LIFE as f64, min: 20.0, max: 200.0, step: 5.0, category: "Equilibrium", description: "Trigram half-life in ticks. Word=2×, abstraction=34×. Longer sequence persistence comes from recurrence and replay.", kind: "f32", derived: false },
             ParamMeta { name: "reverb_fraction", value: af32_load(&self.reverb_fraction) as f64, default: REVERB_FRACTION as f64, min: 0.01, max: 0.20, step: 0.01, category: "Equilibrium", description: "Reverb boost as fraction of mean weight.", kind: "f32", derived: false },
             ParamMeta { name: "neurogenesis_sigma", value: af32_load(&self.neurogenesis_sigma) as f64, default: NEUROGENESIS_SIGMA as f64, min: 1.0, max: 4.0, step: 0.25, category: "Equilibrium", description: "σ above chance co-firing for neurogenesis. Lower = more abstractions.", kind: "f32", derived: false },
@@ -441,7 +448,7 @@ impl BrainConfig {
         neurogenesis_cofire_frac,
         sleep_pressure_threshold, sleep_pressure_per_ltp, sleep_arena_frac,
         target_firing_rate, noise_fraction, input_ratio,
-        ltp_ltd_ratio, target_mean_weight, base_half_life,
+        ltp_ltd_ratio, target_mean_weight, recurrence_drive_cap_frac, base_half_life,
         reverb_fraction, neurogenesis_sigma,
         abstraction_w_ratio, abstraction_d_ratio,
     );

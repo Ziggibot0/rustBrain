@@ -39,9 +39,28 @@
    history pushed (April 6–7 original commits, dates preserved; 4GB blob filtered out of
    history via commit-tree rebuild — filter-branch fails under MSYS git). Old blob-history
    kept locally as branch `master-orig-bak`. Anonymous API check: 200. (T0 complete)
-2. [ ] T1.1 — spectral radius cap: hard-cap per-column recurrent spectral radius < 1 in
-   physics.rs edge propagation; make branching ratio m > 1 unreachable by construction.
-   Test: branching-ratio estimator stays ≈ 1 under burst injection.
+2. [~] T1.1 — structural contraction (per-target recurrent drive budget): IMPLEMENTED
+   2026-12-17 (mechanism refined from "spectral cap" after code recon). All firing sources
+   converging on one target share a per-tick budget = `cap_frac × target's adaptive
+   threshold` — physics.rs `capped_recurrent_drive()` wired into tick() propagation; knob
+   `recurrence_drive_cap_frac` (default 0.9, constants.rs + config ParamMeta + config.json).
+   cap_frac < 1 ⇒ single-tick threshold crossing unreachable by construction: the per-tick
+   recurrent operator is a contraction; cascades propagate only via bounded multi-tick
+   accumulation (biological temporal integration). Inhibitory drive and dendritic (priming)
+   input pass through uncapped — E/I balance preserved; T1.4 may revisit dendrites.
+   Tests written: `drive_cap_makes_single_tick_crossing_unreachable` (pure invariant) +
+   `burst_propagation_is_bounded_under_drive_cap` (integration through real tick(): forced
+   burst → cap engages → targets sub-threshold on burst tick → bounded cross-tick cascade →
+   silence after forcing stops). Status: code complete. Build chain UNBLOCKED 2026-12-17
+   (see BUILD_ENV.md + decision log): test build running on GNU toolchain.
+   Next: live-run on the April brain state (does dynamics revive?) → then T1.2.
+   UPDATE 2026-12-17 late: both T1.1 tests GREEN (full suite 19/19). Test-side
+   fixes that got them there: (a) clamp demo must use inputs ABOVE the budget
+   (w=0.30 > cap 0.225; w=0.10 passes through untouched); (b) knob-semantics
+   assertions corrected (cap_frac=1.0 → budget == threshold; cap_frac=3.0 →
+   full pass-through); (c) cross-tick firing tracked via `last_spike >= 2`,
+   not `fire_count > 0` — fire_count decays to 0 by the next tick (Ca²⁺
+   clearance) for a target that fired, so fire_count is a lagging indicator.
 3. [ ] T1.2 — three-factor conversion: bounded per-edge eligibility trace e; Δw = M(t)·e(t);
    wire existing DA/NE/ACh as modulator M. Test: mean weight stays ≥ 0 under LTD-dominant config.
 4. [ ] T1.3 — k-WTA activity floor per column + input-current normalization + multiplicative
@@ -73,3 +92,45 @@
 - 2026-12-17 (Deidre): T0 local commit made — April-11 working tree snapshot; 4GB binaries
   untracked (GitHub 100MB/file limit); brain.bin/edges.bin preserved on disk + in
   `Desktop\rustBrain.zip` backup.
+- 2026-12-17 (Deidre): T1.1 mechanism decision — per-target per-tick recurrent drive budget
+  (structural contraction) instead of a per-column spectral-radius/eigenvalue cap. Rationale:
+  (a) O(1) in the hot loop, no eigensolve; (b) propagation already row-normalizes each
+  spiker's OUTGOING energy per spike, but INCOMING accumulation per target was unbounded —
+  the budget closes exactly that hole; (c) makes runaway excitation structurally impossible
+  rather than merely penalized, so the April controller oscillation can no longer produce
+  divergence even before T1.4 deletes stability_profile. Reconciles with main.rs's "no
+  artificial cap" design rule: this bounds worst-case per-tick gain (a constraint on the
+  plant), not active-set size (a control loop).
+- 2026-12-17 (Deidre): build environment — MSVC toolchain is GONE (vswhere registry points
+  at C:\Users\skell\vsbuildtools but the directory is MISSING; no gcc/mingw anywhere on the
+  machine). Installed stable-x86_64-pc-windows-gnu via rustup (self-contained MinGW).
+  Build/test with: `rustup run stable-x86_64-pc-windows-gnu cargo ...`. April binaries were
+  MSVC-built; GNU rebuild is functionally identical. Repair option if Sean wants MSVC back:
+  reinstall VS Build Tools 2022 with the "Desktop development with C++" workload.
+- 2026-12-17 (Deidre): novelty-check recon landed (RECON/novelty_check.md, subagent). Verdict:
+  each component alone is largely published in some form; the defensible novelty is the
+  INTEGRATION — "instability unreachable by construction as the replacement for feedback
+  control in a neuromodulated three-factor SNN whose memory is sleep/replay." Nearest
+  neighbor: EMBER (arXiv:2604.12167, Apr 2026) — persistent SNN + LLM, DA-gated three-factor,
+  replay consolidation — must be cited and differentiated head-on: EMBER lacks the structural
+  stability axiom (soft homeostasis instead), lacks multi-modulator M, and its SNN stores
+  associations under an LLM rather than generating text itself. Same month rustBrain died,
+  same depression-dominant STDP failure mode. Closest single paper to the T1.1 mechanism:
+  ENRNN (arXiv:1911.07964) — spectral radius <1 by normalization, but gradient-trained RNNs,
+  not plastic SNNs. NOTE: implemented T1.1 is a per-target per-tick drive budget (local gain
+  bound) — a sibling of the per-column spectral cap; both are "stability by construction."
+  Paper should present the mechanism family honestly and claim the integration + the local
+  O(1) instantiation.
+- 2026-12-17 (Deidre): BUILD CHAIN FIXED + fully root-caused (see BUILD_ENV.md). Two gaps in
+  the rust GNU toolchain: (1) no `as.exe` — dlltool spawns it for raw-dylib import libs →
+  CreateProcess death; fixed by deploying binutils 2.47 `as.exe` + zlib `libz-1.dll` (MSYS2
+  packages, bsdtar-extracted) into the toolchain self-contained dir + `.toolchain-shim`.
+  (2) Red herring cleared: the "error reading kernel32.dll:t.o" ADS failure was an artifact
+  of a manual repro that added a colon to `--temp-prefix`; rustc actually passes
+  `--temp-prefix kernel32.dll` (no colon — verified by wrapping dlltool and logging argv;
+  rustc source: `temp_prefix = lib_name`, `lib_name = name + ".dll"`). With the real
+  no-colon invocation + real as.exe in place, the import-lib chain works: minimal
+  raw-dylib probe (GetCurrentProcessId) compiles, links, runs. Also documented: dlltool's
+  `deduce_name` dash trap (renamed dlltool-real.exe made it resolve `as` → nonexistent
+  `dlltool-as`, stat-check skipped for backslash paths) and cmd.exe's inability to read ADS.
+  Full T1.1 test build now running.
