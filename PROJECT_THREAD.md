@@ -54,6 +54,25 @@
    silence after forcing stops). Status: code complete. Build chain UNBLOCKED 2026-12-17
    (see BUILD_ENV.md + decision log): test build running on GNU toolchain.
    Next: live-run on the April brain state (does dynamics revive?) → then T1.2.
+   LIVE-RUN SETUP 2026-12-17: T1.1 committed (1daf841) + pushed public. April state
+   (brain.bin 5.96GB + edges.bin 4GB, Apr-10-2026) copied to ../run_live/ (isolated —
+   Arena flush writes in place via shared mmap). Release binary building. Protocol:
+   launch caden.exe from run_live/, watch heartbeat + diag log for firing recovery,
+   POST /input text, GET /api/context. Success = bounded activity, no oscillation death.
+
+   LIVE-RUN RESULT 2026-12-18 04:01-04:06 UTC: **T1.1 REVIVED THE APRIL BRAIN.**
+   Booted clean on the Apr-10 state (15131 nodes, 2.9M edges, tick 2.805M resumed).
+   Evidence: (1) bounded spontaneous activity (active 0-9, no divergence); (2) input
+   accepted + encoded — nodes 15131→15141, edges +~800 (new lexical nodes); (3)
+   semantic association waves: input "deidre is rebuilding the brain from april state"
+   surfaced April concepts "necessity"/"instruction"/"process" (active_count=4);
+   input "what grows in the dark of sleep" surfaced "olympic"/"alethic"/"segregated"/
+   "once-isolated"/"detected"/"napoleonic" — burst latency ~4s, then decay to silence
+   (bounded wave, T1.1 signature); (4) diag: propagation bounded (energy 7.3,
+   max_active=3), evictions=7, LTP 0.0267 > LTD 0.0026 — April's depression-death
+   mode NOT manifesting; sleep_pressure accumulating (2.01 → sleep phase will fire).
+   Brain LEFT RUNNING (proc_97029f07c59e, port 7070, state in run_live/) — sleep/replay
+   consolidation of the new inputs is the next observable phase.
    UPDATE 2026-12-17 late: both T1.1 tests GREEN (full suite 19/19). Test-side
    fixes that got them there: (a) clamp demo must use inputs ABOVE the budget
    (w=0.30 > cap 0.225; w=0.10 passes through untouched); (b) knob-semantics
