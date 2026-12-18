@@ -1,7 +1,7 @@
 # TRAJECTORIES — rustBrain
 
 > Every avenue this project can take, with prerequisites, dependencies, effort, risk, and the
-> FIRST PUBLIC ARTIFACT that earns credit for each. Maintained by Deidre. Last updated 2026-12-17.
+> FIRST PUBLIC ARTIFACT that earns credit for each. Maintained by Deidre. Last updated 2026-12-18.
 > Rule: a trajectory is not "done working on" until its first public artifact exists. Dated
 > artifacts are priority stamps; private progress is invisible.
 
@@ -21,10 +21,17 @@
 - **What**: make the dynamics survive, then make them learn. Patch list, each independently testable:
   1. structural contraction: per-target per-tick recurrent drive budget ≤ cap_frac × adaptive
      threshold, cap_frac < 1 ⇒ single-tick branching m > 1 unreachable by construction —
-     IMPLEMENTED 2026-12-17 (physics.rs `capped_recurrent_drive`, knob
-     `recurrence_drive_cap_frac`=0.9; two tests written, build pending)
+     IMPLEMENTED + committed 1daf841 (tests 19/19, pushed public). LIVE-VALIDATED 2026-12-18:
+     April brain booted clean on Apr-10 state, bounded association waves ("necessity"/"instruction"/
+     "process" surfaced from input), LTP 0.027 > LTD 0.0026, held ~30M ticks overnight w/o divergence.
+     Knob `recurrence_drive_cap_frac`=0.9, physics.rs `capped_recurrent_drive`. See PROJECT_THREAD.md.
   2. three-factor conversion Δw = M(t)·e(t) — bounded eligibility trace × modulator; wire existing
-     DA/NE/ACh as M (they already exist as config + physics state)
+     DA/NE/ACh as M (they already exist as config + physics state). ← CURRENT BUILD TARGET.
+     Empirical justification from the live run: the brain drifted inhibitory overnight (mean_weight
+     -0.003→-0.026, negative edges 791K→1.5M) because two-factor STDP has no reward signal to gate
+     plasticity. Three-factor IS the principled cure — it's both the missing novelty piece (b) and
+     the fix for the observed pathology. Note: rule change likely invalidates old weights → the
+     running April brain becomes the "under the old rule" baseline to compare against, not discarded.
   3. k-WTA activity floor + input-current normalization + multiplicative (weight-dependent) STDP
   4. two-timescale controller; delete `stability_profile`; actuator separation; event-triggered
      parameter updates; integral time ≥ ~4× total loop delay
