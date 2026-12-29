@@ -13,7 +13,7 @@
 ///
 /// PROJECT THREAD: `PROJECT_THREAD.md` in this folder — status, next actions, decision log.
 /// Trajectories + dependencies: `TRAJECTORIES.md`, `DEPENDENCIES.md`. Findings: `RECON/`.
-/// Maintained by Deidre (Hermes agent). Last updated 2026-12-17.
+/// Maintained by Juniper (Hermes agent). Last updated 2026-12-17.
 /// Short version: text-emergence engine, no backprop, no transformer. Died April 2026 from
 /// controller oscillation + depression-dominant STDP (diagnosis in PROJECT_THREAD.md).
 /// Revival path: T1 patches in TRAJECTORIES.md — spectral cap, three-factor rules, k-WTA floor,
@@ -434,8 +434,8 @@ async fn main() -> io::Result<()> {
 
                             // Sequential trigram edges (within word)
                             if let Some(pi) = prev_tri {
-                                add_edge(node_ptr, node_count, &mut arena.edges, pi, idx, cfg().initial_weight(), 0, false);
-                                add_edge(node_ptr, node_count, &mut arena.edges, idx, pi, cfg().initial_weight(), 1, false);
+                                add_edge(node_ptr, node_count, &mut arena.edges, pi, idx, cfg().initial_weight(), 0.0, 0, false);
+                                add_edge(node_ptr, node_count, &mut arena.edges, idx, pi, cfg().initial_weight(), 0.0, 1, false);
                                 active.insert(pi);
                             }
 
@@ -480,14 +480,14 @@ async fn main() -> io::Result<()> {
                         unsafe {
                             // Trigram → word (soma): trigram activation drives the word
                             for &ti in &word_tri_indices {
-                                add_edge(node_ptr, node_count, &mut arena.edges, ti, w_idx, cfg().initial_weight(), 0, false);
-                                add_edge(node_ptr, node_count, &mut arena.edges, w_idx, ti, cfg().initial_weight(), 1, false);
+                                add_edge(node_ptr, node_count, &mut arena.edges, ti, w_idx, cfg().initial_weight(), 0.0, 0, false);
+                                add_edge(node_ptr, node_count, &mut arena.edges, w_idx, ti, cfg().initial_weight(), 0.0, 1, false);
                             }
 
                             // Sequential word edges (between consecutive words)
                             if let Some(pw) = prev_word_idx {
-                                add_edge(node_ptr, node_count, &mut arena.edges, pw, w_idx, cfg().initial_weight(), 0, false);
-                                add_edge(node_ptr, node_count, &mut arena.edges, w_idx, pw, cfg().initial_weight(), 1, false);
+                                add_edge(node_ptr, node_count, &mut arena.edges, pw, w_idx, cfg().initial_weight(), 0.0, 0, false);
+                                add_edge(node_ptr, node_count, &mut arena.edges, w_idx, pw, cfg().initial_weight(), 0.0, 1, false);
                             }
 
                             (*node_ptr.add(w_idx)).soma += word_drive;

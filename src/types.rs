@@ -14,6 +14,11 @@ use crate::util::soft_clamp;
 pub(crate) struct Edge {
     pub(crate) target: u32,
     pub(crate) weight: f32,
+    // T1.2 three-factor rule: the eligibility trace. The LTP bumps this (NE-gated,
+    // co-activation-gated); it decays each tick (TRACE_DECAY) and is converted to
+    // weight change by the DA modulator (Δw = DA · e). 12B/edge — on-disk format
+    // changed, so EDGE_MAGIC was bumped (old edges.bin reads as empty / fresh start).
+    pub(crate) eligibility: f32,
 }
 
 #[inline]

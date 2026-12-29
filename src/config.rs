@@ -49,6 +49,10 @@ pub(crate) struct BrainConfig {
     pub(crate) embed_drift:            AtomicU32,
     pub(crate) sim_threshold:          AtomicU32,
     pub(crate) initial_weight:         AtomicU32,
+    // T1.2 three-factor rule: eligibility trace (design doc). The LTP bumps the
+    // trace; DA converts it to weight change. trace_decay/trace_cap are tunable.
+    pub(crate) trace_decay:            AtomicU32,
+    pub(crate) trace_cap:              AtomicU32,
 
     // ── E/I Balance ─────────────────────────────────────────────────
     pub(crate) inhibitory_ratio:       AtomicU32,
@@ -152,6 +156,8 @@ impl BrainConfig {
             embed_drift:            AtomicU32::new(EMBED_DRIFT.to_bits()),
             sim_threshold:          AtomicU32::new(SIM_THRESHOLD.to_bits()),
             initial_weight:         AtomicU32::new(INITIAL_WEIGHT.to_bits()),
+            trace_decay:            AtomicU32::new(TRACE_DECAY.to_bits()),
+            trace_cap:              AtomicU32::new(TRACE_CAP.to_bits()),
             inhibitory_ratio:       AtomicU32::new(INHIBITORY_RATIO.to_bits()),
             predict_bonus:          AtomicU32::new(PREDICT_BONUS.to_bits()),
             predict_threshold:      AtomicU32::new(PREDICT_THRESHOLD.to_bits()),
@@ -266,6 +272,8 @@ impl BrainConfig {
             "weight_cap"           => &self.weight_cap,
             "embed_drift"          => &self.embed_drift,
             "sim_threshold"        => &self.sim_threshold,
+            "trace_decay"          => &self.trace_decay,
+            "trace_cap"            => &self.trace_cap,
             "inhibitory_ratio"     => &self.inhibitory_ratio,
             "predict_bonus"        => &self.predict_bonus,
             "predict_threshold"    => &self.predict_threshold,
@@ -368,6 +376,8 @@ impl BrainConfig {
             ParamMeta { name: "weight_cap", value: af32_load(&self.weight_cap) as f64, default: WEIGHT_CAP as f64, min: 0.1, max: 5.0, step: 0.1, category: "Learning", description: "Asymptotic synaptic weight limit (tanh saturation, not hard cap).", kind: "f32", derived: false },
             ParamMeta { name: "embed_drift", value: af32_load(&self.embed_drift) as f64, default: EMBED_DRIFT as f64, min: 0.0001, max: 0.01, step: 0.0001, category: "Learning", description: "STDP-driven embedding drift rate (co-firers attract, anti-causal repel).", kind: "f32", derived: false },
             ParamMeta { name: "sim_threshold", value: af32_load(&self.sim_threshold) as f64, default: SIM_THRESHOLD as f64, min: 0.1, max: 0.9, step: 0.05, category: "Learning", description: "Cosine similarity threshold for new edge formation.", kind: "f32", derived: false },
+            ParamMeta { name: "trace_decay", value: af32_load(&self.trace_decay) as f64, default: TRACE_DECAY as f64, min: 0.80, max: 0.999, step: 0.005, category: "Learning", description: "T1.2 three-factor rule: per-tick decay of the eligibility trace. ~0.97 ⇒ ~23-tick half-life. Bridges the causal-pairing → reward gap.", kind: "f32", derived: false },
+            ParamMeta { name: "trace_cap", value: af32_load(&self.trace_cap) as f64, default: TRACE_CAP as f64, min: 0.1, max: 10.0, step: 0.1, category: "Learning", description: "T1.2: ceiling on the eligibility trace (safety limit). The trace grows ~ltp_rate per co-fire, so the cap is rarely reached.", kind: "f32", derived: false },
             ParamMeta { name: "initial_weight", value: af32_load(&self.initial_weight) as f64, default: INITIAL_WEIGHT as f64, min: 0.01, max: 0.5, step: 0.01, category: "Learning", description: "Starting weight for all new edges. STDP differentiates from here.", kind: "f32", derived: false },
 
             // ── E/I Balance ─────────────────────────────────────────
@@ -415,7 +425,32 @@ impl BrainConfig {
     pub(crate) fn reset_all(&self) {
         let defaults = BrainConfig::new();
         for p in defaults.all_params() {
-            self.set_by_name(p.name, p.default);
+            // Write through the atom accessors directly, bypassing
+            // set_by_name's derived guard: that guard exists to stop the
+            // dashboard from hand-editing auto-tuned params, but a full
+            // reset must clear them too. Routing reset_all through
+            // set_by_name silently skipped every derived param, so
+            // equilibrium-written state (threshold_floor, ltp_sample_cap,
+            // ltp_rate, mean_ec, ...) leaked into the next caller and broke
+            // test determinism.
+            match p.kind {
+                "f32" => {
+                    if let Some(a) = self.atom_f32(p.name) {
+                        af32_store(a, p.default as f32);
+                    }
+                }
+                "u32" => {
+                    if let Some(a) = self.atom_u32(p.name) {
+                        a.store(p.default as u32, Ordering::Relaxed);
+                    }
+                }
+                "usize" => {
+                    if let Some(a) = self.atom_usize(p.name) {
+                        a.store(p.default as usize, Ordering::Relaxed);
+                    }
+                }
+                _ => {}
+            }
         }
     }
 }
@@ -441,6 +476,7 @@ impl BrainConfig {
         soma_leak_trigram, soma_leak_abstraction, soma_leak_word,
         dendrite_leak, threshold_floor, mean_ec, homeo_scale, noise_amp, input_strength,
         ltp_rate, ltd_rate, weight_cap, embed_drift, initial_weight,
+        trace_decay, trace_cap,
         inhibitory_ratio, predict_bonus, predict_threshold,
         stp_depression_scale, wta_inhibition,
         ne_decay, da_decay, mismatch_ach_rate,

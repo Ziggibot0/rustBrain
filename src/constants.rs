@@ -12,9 +12,9 @@ pub(crate) const BRAIN_MAGIC: u64 = 0xCADE_0007_0000_0000; // v7: dynamic edge a
 // Edges live in a separate mmap (edges.bin). Each node stores an offset
 // + count + capacity into this flat arena. Nodes start with 8 slots and
 // double on overflow. No per-node ceiling. Compacted during sleep.
-pub(crate) const EDGE_MAGIC: u64 = 0xCADE_ED6E_0007_0000; // ED6E ≈ EDGE
+pub(crate) const EDGE_MAGIC: u64 = 0xCADE_ED6E_0008_0000; // ED6E ≈ EDGE. v8: Edge gained `eligibility` (8B→12B), so the on-disk layout changed — new magic makes the old edges.bin read as empty (fresh start) instead of misparsing 8B records as 12B. April edges.bin stays on disk as a historical artifact.
 pub(crate) const EDGE_INITIAL_CAP: u16 = 8;
-pub(crate) const EDGE_ARENA_CAP: usize = 500_000_000; // 500M slots ≈ 4 GB (virtual; OS pages lazily)
+pub(crate) const EDGE_ARENA_CAP: usize = 500_000_000; // 500M slots ≈ 6 GB virtual at 12B/edge (OS pages lazily)
 pub(crate) const EDGE_HEADER_SIZE: usize = 32;
 
 // ── Physics (the tuning knobs — one per biological mechanism) ────────
@@ -86,6 +86,18 @@ pub(crate) const REFRACTORY_TICKS: u8 = 5;
 pub(crate) const STDP_WINDOW: u32 = 40;
 pub(crate) const LTP_RATE: f32 = 0.015;
 pub(crate) const LTD_RATE: f32 = 0.003;
+// ── T1.2: three-factor eligibility trace (design doc). The LTP no longer
+// mutates the weight directly — it bumps the edge's eligibility trace (NE-gated,
+// co-activation-gated). A modulator (DA) then converts the trace to weight change
+// (Δw = DA · e), giving the "delayed reward" the two-factor rule can't express.
+// TRACE_DECAY: per-tick trace decay. 0.97 ⇒ ~23-tick half-life (design doc: ~30; tunable).
+// TRACE_CAP: ceiling on the trace (safety limit; rarely reached — trace grows ~ltp_rate/co-fire).
+pub(crate) const TRACE_DECAY: f32 = 0.97;
+pub(crate) const TRACE_CAP: f32 = 1.0;
+// TRACE_PRUNE_EPS: a trace below this is functionally dead (Δw = M·e is
+// negligible next to the ltp_rate scale that bumps it); the decay phase
+// zeroes it and drops its active-trace bookkeeping entry.
+pub(crate) const TRACE_PRUNE_EPS: f32 = 1e-4;
 pub(crate) const NOISE_AMP: f32 = 0.02;
 pub(crate) const WEIGHT_CAP: f32 = 1.0;
 pub(crate) const INPUT_STRENGTH: f32 = 1.2;

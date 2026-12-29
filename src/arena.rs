@@ -20,9 +20,85 @@ pub(crate) const EDGE_FILE_SIZE: usize = EDGE_HEADER_SIZE + EDGE_ARENA_CAP * siz
 // Edge.target bit 31 = compartment (0=soma, 1=dendrite), bits 0-30 = node index.
 // ── Edge arena ────────────────────────────────────────────────────────
 
+// ── T1.2: active eligibility-trace bookkeeping (design doc §3.2) ─────
+//
+// Trace decay and DA-reinforcement must be O(active traces), never an
+// O(500M-slot) arena sweep per tick (tick budget ~1ms). Traces are only
+// ever SET by the LTP phase (add_edge with non-zero trace_delta), so the
+// set of edges with a live trace is exactly the set bumped within the
+// decay tail: bounded by (LTP bumps/tick ≤ ltp_fired_cap × ltp_sample_cap)
+// × (decay-tail ticks) — and in practice by active-set/column dynamics,
+// orders of magnitude below the arena.
+//
+// Keys are (owner node index, slot within the node's edge block). Slot
+// indices are stable across every arena move that happens between
+// rebuilds:
+//   - add_edge block growth copies a node's edges wholesale in order →
+//     slot i stays slot i (the appended edge lands at the next slot).
+//   - EdgeArena::compact() (sleep) likewise copies each node's block
+//     wholesale in order → slots preserved.
+// The only slot-shuffling path is SHY pruning in sleep_cycle (in-block
+// compaction via a write pointer), which rebuilds the set right after
+// pruning (O(edges), once per sleep — sleep already walks every edge).
+#[derive(Default)]
+pub(crate) struct TraceSet {
+    /// Active trace locations, compact vec for cache-friendly per-tick
+    /// iteration by the decay/reinforcement phase.
+    pub(crate) keys: Vec<(u32, u32)>,
+    /// Membership index for O(1) dedup on bump — must mirror `keys`.
+    pub(crate) seen: HashSet<(u32, u32)>,
+}
+
+impl TraceSet {
+    pub(crate) fn new() -> Self { Self::default() }
+
+    /// Record a bumped edge (called by add_edge whenever trace_delta ≠ 0).
+    #[inline]
+    pub(crate) fn insert(&mut self, owner: u32, slot: u32) {
+        if self.seen.insert((owner, slot)) {
+            self.keys.push((owner, slot));
+        }
+    }
+
+    #[inline]
+    pub(crate) fn is_empty(&self) -> bool { self.keys.is_empty() }
+
+    pub(crate) fn clear(&mut self) {
+        self.keys.clear();
+        self.seen.clear();
+    }
+
+    /// Drop all entries past the first `keep` (the decay loop compacts
+    /// dead keys in place) and re-sync the dedup index.
+    pub(crate) fn truncate(&mut self, keep: usize) {
+        self.keys.truncate(keep);
+        self.seen.clear();
+        self.seen.extend(self.keys.iter().copied());
+    }
+
+    /// Rebuild from the arena after any slot-shuffling operation (SHY
+    /// pruning). O(total edges) — acceptable once per sleep cycle.
+    pub(crate) unsafe fn rebuild(&mut self, node_ptr: *mut Node, count: usize, edge_ptr: *mut Edge) {
+        self.clear();
+        for ni in 0..count {
+            let n = &*node_ptr.add(ni);
+            let ec = n.edge_count as usize;
+            let off = n.edge_offset as usize;
+            for ei in 0..ec {
+                if (*edge_ptr.add(off + ei)).eligibility != 0.0 {
+                    self.insert(ni as u32, ei as u32);
+                }
+            }
+        }
+    }
+}
+
 pub(crate) struct EdgeArena {
     pub(crate) mmap: MmapMut,
     pub(crate) used: usize,
+    /// T1.2: edges with a live (nonzero) eligibility trace. Decay and
+    /// reinforcement iterate THIS set, never the arena. See TraceSet.
+    pub(crate) traces: TraceSet,
 }
 
 impl EdgeArena {
@@ -36,7 +112,7 @@ impl EdgeArena {
         } else {
             0
         };
-        let mut ea = Self { mmap, used };
+        let mut ea = Self { mmap, used, traces: TraceSet::new() };
         if used == 0 { ea.flush_header(); }
         println!("[brain] edge arena: {} slots used ({:.2} GB virtual)",
             used, EDGE_FILE_SIZE as f64 / 1e9);
@@ -214,10 +290,15 @@ impl Arena {
 /// (structural wiring: ensure connectivity without inflating weights).
 /// When `accumulate` is true, the weight delta `w` is added to the existing weight
 /// (plasticity: STDP learning should modify synaptic strength).
+///
+/// `trace_delta` implements the three-factor rule (T1.2): when non-zero, the edge's
+/// eligibility trace is bumped by `trace_delta` (capped at `trace_cap`). The LTP uses
+/// this to mark co-fired synapses WITHOUT touching the weight — the weight change is
+/// deferred to the DA-reinforcement phase (Δw = M(t) · e). Structural wiring passes 0.0.
 pub(crate) unsafe fn add_edge(
     node_ptr: *mut Node, node_count: usize,
     edges: &mut EdgeArena,
-    from: usize, to: usize, w: f32, compartment: u8,
+    from: usize, to: usize, w: f32, trace_delta: f32, compartment: u8,
     accumulate: bool,
 ) -> bool {
     if from == to || from >= node_count || to >= node_count { return false; }
@@ -232,8 +313,21 @@ pub(crate) unsafe fn add_edge(
     for i in 0..ec {
         let e = &mut *ep.add(off + i);
         if edge_idx(e.target) == to {
-            if accumulate {
+            // Apply the weight delta only when there is one: the T1.2 LTP
+            // path passes w = 0.0 (tag-only — the weight change is deferred
+            // to the DA-reinforcement phase, design doc §3.2). Re-saturating
+            // an unchanged weight would compress it (tanh(tanh(w)) < tanh(w)
+            // for w > 0), drifting weights toward zero on every tag.
+            if accumulate && w != 0.0 {
                 e.weight = saturate_weight(e.weight + w, cfg().weight_cap());
+            }
+            // Three-factor rule: bump the eligibility trace (NE-gated upstream).
+            if trace_delta != 0.0 {
+                e.eligibility = (e.eligibility + trace_delta).min(cfg().trace_cap());
+                // T1.2: record the bumped edge in the active-trace set so the
+                // per-tick decay/reinforcement phase finds it in O(1) — decay
+                // must never sweep the arena (design doc §3.2).
+                edges.traces.insert(from as u32, i as u32);
             }
             return false; // compartment is permanent (axon pathfinding)
         }
@@ -241,7 +335,10 @@ pub(crate) unsafe fn add_edge(
 
     // Room in current block?
     if ec < n.edge_cap as usize {
-        *ep.add(off + ec) = Edge { target: encoded, weight: saturate_weight(w, WEIGHT_CAP) };
+        *ep.add(off + ec) = Edge { target: encoded, weight: saturate_weight(w, WEIGHT_CAP), eligibility: trace_delta };
+        if trace_delta != 0.0 {
+            edges.traces.insert(from as u32, ec as u32);
+        }
         n.edge_count += 1;
         return true;
     }
@@ -258,7 +355,10 @@ pub(crate) unsafe fn add_edge(
             }
         }
         if w.abs() > (*ep.add(off + weakest)).weight.abs() {
-            *ep.add(off + weakest) = Edge { target: encoded, weight: saturate_weight(w, WEIGHT_CAP) };
+            *ep.add(off + weakest) = Edge { target: encoded, weight: saturate_weight(w, WEIGHT_CAP), eligibility: trace_delta };
+            if trace_delta != 0.0 {
+                edges.traces.insert(from as u32, weakest as u32);
+            }
         }
         return false; // replacement, not creation
     }
@@ -272,7 +372,12 @@ pub(crate) unsafe fn add_edge(
     std::ptr::copy_nonoverlapping(ep.add(old_off), ep.add(new_off as usize), old_ec);
 
     // Append new edge
-    *ep.add(new_off as usize + old_ec) = Edge { target: encoded, weight: saturate_weight(w, WEIGHT_CAP) };
+    *ep.add(new_off as usize + old_ec) = Edge { target: encoded, weight: saturate_weight(w, WEIGHT_CAP), eligibility: trace_delta };
+    if trace_delta != 0.0 {
+        // Slot indices survive the block move (wholesale in-order copy) —
+        // the TraceSet keys recorded earlier for this node stay valid.
+        edges.traces.insert(from as u32, old_ec as u32);
+    }
 
     n.edge_offset = new_off;
     n.edge_cap = new_cap;
@@ -312,7 +417,7 @@ pub(crate) unsafe fn region_sample(
         if sim <= 0.0 { continue; }
 
         let w = base_weight * sim;
-        add_edge(node_ptr, node_count, edges, idx, c, w, 1, false);
-        add_edge(node_ptr, node_count, edges, c, idx, w, 1, false);
+        add_edge(node_ptr, node_count, edges, idx, c, w, 0.0, 1, false);
+        add_edge(node_ptr, node_count, edges, c, idx, w, 0.0, 1, false);
     }
 }

@@ -376,7 +376,7 @@ mod tests {
         let mut nodes = build_nodes(tick_n, recently_fired, total);
         let edge_count = edge_count.min(total.saturating_sub(1));
         if edge_count == 0 {
-            return (nodes, vec![Edge { target: 0, weight: 0.0 }]);
+            return (nodes, vec![Edge { target: 0, weight: 0.0, eligibility: 0.0 }]);
         }
 
         let mut edges = Vec::with_capacity(total * edge_count);
@@ -389,6 +389,7 @@ mod tests {
                 edges.push(Edge {
                     target: edge_encode(target, 0),
                     weight,
+                    eligibility: 0.0,
                 });
             }
         }
@@ -406,7 +407,7 @@ mod tests {
         cfg.reset_all();
 
         let mut tick_n = 1_000;
-        let mut edges = vec![Edge { target: 0, weight: 0.0 }];
+        let mut edges = vec![Edge { target: 0, weight: 0.0, eligibility: 0.0 }];
         let mut eq = EquilibriumState::new();
 
         for _ in 0..iterations.max(1) {
@@ -598,7 +599,7 @@ mod tests {
         cfg.reset_all();
 
         let mut tick_n = 1_000;
-        let mut edges = vec![Edge { target: 0, weight: 0.0 }];
+        let mut edges = vec![Edge { target: 0, weight: 0.0, eligibility: 0.0 }];
         let mut eq = EquilibriumState::new();
         eq.smoothed_firing_rate = 0.02;
         eq.firing_rate_integral = -0.4;
@@ -724,9 +725,9 @@ mod tests {
             src5.edge_cap = EDGE_INITIAL_CAP;
             src5.edge_count = 0;
             for t in 1..=4 {
-                add_edge(node_ptr, 6, &mut edges, 0, t, 0.75, 0, true);
+                add_edge(node_ptr, 6, &mut edges, 0, t, 0.75, 0.0, 0, true);
             }
-            add_edge(node_ptr, 6, &mut edges, 5, 1, 0.3, 0, true);
+            add_edge(node_ptr, 6, &mut edges, 5, 1, 0.3, 0.0, 0, true);
         }
 
         let mut active: HashSet<usize> = [0, 5].into_iter().collect();
@@ -817,6 +818,336 @@ mod tests {
         let _ = std::fs::remove_file(&edge_path);
     }
 
+    // ── T1.2: three-factor plasticity (eligibility trace × modulator) ──
+    // Design doc: RECON/T1_2_three_factor_design.md §4.
+
+    /// Hold neurochemistry at the waking tonic baseline → M(t) = 0 exactly
+    /// (no reward, no surprise escalation). Constructs the controlled
+    /// "no modulator" condition and isolates the DA effect in the reward
+    /// tests. Same values Neuromodulators::new() initializes.
+    fn hold_baseline_neuro(neuro: &mut Neuromodulators) {
+        neuro.dopamine = 0.1;
+        neuro.vta_rate = 0.1;
+        neuro.norepinephrine = 0.1;
+        neuro.lc_rate = 0.1;
+    }
+
+    /// Deterministic bench for the three-factor tests.
+    ///
+    /// - 10 nodes, all in cortical column 0: `region_index[0]` holds 10
+    ///   members, so the LTP sampling pool is the static column (≥ 8
+    ///   members) rather than the volatile active set — eviction can't
+    ///   drop the pre-synaptic node before the post-synaptic one fires.
+    /// - Noise, spontaneous activity, and WTA are disabled through config;
+    ///   firing is forced by hand (soma = 1.0 + active insert), so the
+    ///   only events are the ones the test scripts.
+    /// - Pairs (0,1), (2,3), (4,5) carry identical unit position vectors
+    ///   within a pair (cosine = 1 → the LTP similarity gate passes) and
+    ///   orthogonal vectors across pairs (cosine = 0 → cross-pair
+    ///   sampling can never tag).
+    /// - Every node gets a real edge block (as Arena::alloc does live), so
+    ///   the LTP phase's add_edge never hits the zero-capacity growth path.
+    struct T12Bench {
+        nodes: Vec<Node>,
+        edges: EdgeArena,
+        region_index: Vec<Vec<usize>>,
+        active: HashSet<usize>,
+        buf_remove: Vec<usize>,
+        buf_fired: Vec<usize>,
+        buf_wake: Vec<usize>,
+        stats: TickStats,
+        edge_path: std::path::PathBuf,
+    }
+
+    impl T12Bench {
+        fn new(tag: &str) -> Self {
+            let cfg = CFG.get_or_init(BrainConfig::new);
+            cfg.reset_all();
+            use std::sync::atomic::Ordering;
+            cfg.noise_amp.store(0.0_f32.to_bits(), Ordering::SeqCst);
+            cfg.spontaneous_rate.store(0.0_f32.to_bits(), Ordering::SeqCst);
+            cfg.wta_inhibition.store(0.0_f32.to_bits(), Ordering::SeqCst);
+            cfg.mean_ec.store(1.0_f32.to_bits(), Ordering::SeqCst);
+
+            let mut nodes = build_nodes(0, 0, 10);
+            // Pair embeddings: identical within a pair, orthogonal across.
+            nodes[0].pos[0] = 1.0;
+            nodes[1].pos[0] = 1.0;
+            nodes[2].pos[1] = 1.0;
+            nodes[3].pos[1] = 1.0;
+            nodes[4].pos[2] = 1.0;
+            nodes[5].pos[2] = 1.0;
+
+            let mut region_index = vec![Vec::new(); REGION_COUNT];
+            region_index[0] = (0..10).collect();
+
+            let edge_path = std::env::temp_dir()
+                .join(format!("rustbrain_t12_{}_{}.bin", tag, std::process::id()));
+            let _ = std::fs::remove_file(&edge_path);
+            let mut edges = EdgeArena::open(edge_path.to_str().unwrap()).unwrap();
+
+            let node_ptr = nodes.as_mut_ptr();
+            unsafe {
+                for i in 0..10 {
+                    let off = edges.alloc(EDGE_INITIAL_CAP);
+                    let n = &mut *node_ptr.add(i);
+                    n.edge_offset = off;
+                    n.edge_cap = EDGE_INITIAL_CAP;
+                    n.edge_count = 0;
+                }
+            }
+
+            Self {
+                nodes,
+                edges,
+                region_index,
+                active: HashSet::new(),
+                buf_remove: Vec::new(),
+                buf_fired: Vec::new(),
+                buf_wake: Vec::new(),
+                stats: TickStats::default(),
+                edge_path,
+            }
+        }
+
+        /// Force-fire a node on the next tick (soma above threshold + tracked).
+        fn force(&mut self, i: usize) {
+            self.nodes[i].soma = 1.0;
+            self.active.insert(i);
+        }
+
+        /// Advance one physics tick.
+        fn run_tick(&mut self, tick_n: u32, neuro: &mut Neuromodulators) {
+            let node_ptr = self.nodes.as_mut_ptr();
+            let edge_ptr = self.edges.ptr();
+            unsafe {
+                tick(node_ptr, self.nodes.len(), edge_ptr, &mut self.edges,
+                     &mut self.active, tick_n, neuro, &self.region_index,
+                     &mut self.buf_remove, &mut self.buf_fired,
+                     &mut self.buf_wake, &mut self.stats);
+            }
+        }
+
+        /// Create an edge with initial weight (no trace).
+        fn wire(&mut self, from: usize, to: usize, w: f32) {
+            unsafe {
+                add_edge(self.nodes.as_mut_ptr(), self.nodes.len(),
+                         &mut self.edges, from, to, w, 0.0, 0, true);
+            }
+        }
+
+        /// Copy of the edge owner → target (soma compartment), if it exists.
+        fn edge(&self, from: usize, to: usize) -> Option<Edge> {
+            let n = &self.nodes[from];
+            let ep = self.edges.ptr();
+            unsafe {
+                for i in 0..n.edge_count as usize {
+                    let e = &*ep.add(n.edge_offset as usize + i);
+                    if edge_idx(e.target) == to && edge_compartment(e.target) == 0 {
+                        return Some(*e);
+                    }
+                }
+            }
+            None
+        }
+
+        fn eligibility(&self, from: usize, to: usize) -> f32 {
+            self.edge(from, to).map(|e| e.eligibility).unwrap_or(-1.0)
+        }
+
+        fn weight(&self, from: usize, to: usize) -> f32 {
+            self.edge(from, to).map(|e| e.weight).unwrap_or(f32::NAN)
+        }
+    }
+
+    impl Drop for T12Bench {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.edge_path);
+        }
+    }
+
+    /// Full three-factor observation scenario on a fresh bench.
+    /// Returns (weight_after_tagging, weight_after_idle, weight_after_window,
+    /// eligibility_after_window).
+    ///
+    /// Script (all ticks awake, deterministic):
+    ///   t=1       node 0 fires (forced)
+    ///   t=2       node 1 fires (forced) → causal pairing tags edge 0→1
+    ///   t=3..22   20 idle ticks; neurochemistry held at tonic baseline
+    ///             → M(t) = 0 exactly (nothing may convert)
+    ///   t=23..32  10-tick observation window:
+    ///             da_level = Some(x) → DA burst x injected each tick
+    ///             da_level = None    → baseline held (no modulator)
+    fn t12_scenario(da_level: Option<f32>) -> (f32, f32, f32, f32) {
+        let mut bench = T12Bench::new("scenario");
+        bench.wire(0, 1, cfg().initial_weight());
+        let mut neuro = Neuromodulators::new();
+
+        bench.force(0);
+        bench.run_tick(1, &mut neuro);
+        bench.force(1);
+        bench.run_tick(2, &mut neuro);
+        let w_tag = bench.weight(0, 1);
+
+        for t in 3..=22 {
+            hold_baseline_neuro(&mut neuro);
+            bench.run_tick(t, &mut neuro);
+        }
+        let w_idle = bench.weight(0, 1);
+
+        for t in 23..=32 {
+            match da_level {
+                Some(da) => neuro.dopamine = da,
+                None => hold_baseline_neuro(&mut neuro),
+            }
+            bench.run_tick(t, &mut neuro);
+        }
+        let w_window = bench.weight(0, 1);
+        let e_window = bench.eligibility(0, 1);
+        (w_tag, w_idle, w_window, e_window)
+    }
+
+    /// Design doc §4 test 1: causal pairing (pre→post within the STDP
+    /// window) sets the eligibility trace; anti-causal and out-of-window
+    /// pairs never tag. And tagging alone must not write weight — the
+    /// three-factor separation (Phase 3 tags, Phase 2c converts).
+    #[test]
+    fn eligibility_trace_set_by_causal_pairing() {
+        let _guard = test_guard();
+        let mut bench = T12Bench::new("causal");
+        bench.wire(0, 1, cfg().initial_weight());
+        bench.wire(2, 3, cfg().initial_weight());
+        bench.wire(4, 5, cfg().initial_weight());
+        let w0 = bench.weight(0, 1);
+
+        let mut neuro = Neuromodulators::new();
+        // t=1: pre-synaptic nodes of all three pairs fire. Node 3 is the
+        // POST of pair (2,3) firing first → anti-causal for 2→3. Node 4's
+        // post fires 45 ticks later → outside the STDP window (40).
+        bench.force(0);
+        bench.force(3);
+        bench.force(4);
+        bench.run_tick(1, &mut neuro);
+
+        // t=2: node 1 fires one tick after node 0 (causal, in window);
+        // node 2 fires one tick after node 3 (anti-causal for 2→3).
+        bench.force(1);
+        bench.force(2);
+        bench.run_tick(2, &mut neuro);
+
+        // The causal pair tagged — and the tagging tick itself wrote NO
+        // weight (Phase 2c ran before the trace existed).
+        assert!(bench.eligibility(0, 1) > 0.0,
+            "causal pre→post pairing within the STDP window must bump e_ij");
+        assert_eq!(bench.weight(0, 1), w0,
+            "LTP must tag the trace, not write weight (three-factor separation)");
+
+        // Run out the out-of-window case: node 5 fires at t=46 (dt=45 ≥ 40).
+        let mut tick_n = 3;
+        while tick_n < 46 {
+            bench.run_tick(tick_n, &mut neuro);
+            tick_n += 1;
+        }
+        bench.force(5);
+        bench.run_tick(46, &mut neuro);
+
+        assert_eq!(bench.eligibility(2, 3), 0.0,
+            "anti-causal pair (post fired before pre) must never tag");
+        assert_eq!(bench.eligibility(4, 5), 0.0,
+            "pair outside the STDP window (dt=45 ≥ 40) must never tag");
+        assert!(bench.eligibility(0, 1) > 0.0,
+            "causal trace must still be alive 44 ticks after tagging");
+    }
+
+    /// Design doc §4 test 2: an eligibility trace with no further pairing
+    /// decays to zero over ticks (and its bookkeeping entry is dropped).
+    #[test]
+    fn eligibility_trace_decays() {
+        let _guard = test_guard();
+        let mut bench = T12Bench::new("decay");
+        bench.wire(0, 1, cfg().initial_weight());
+
+        let mut neuro = Neuromodulators::new();
+        bench.force(0);
+        bench.run_tick(1, &mut neuro);
+        bench.force(1);
+        bench.run_tick(2, &mut neuro);
+
+        let e_tag = bench.eligibility(0, 1);
+        assert!(e_tag > 0.0, "causal pairing must tag the trace");
+        assert_eq!(bench.edges.traces.keys.len(), 1,
+            "one tagged edge → exactly one active-trace entry");
+
+        // 10 idle ticks: monotonic decay, still alive.
+        let mut tick_n = 3;
+        for _ in 0..10 {
+            bench.run_tick(tick_n, &mut neuro);
+            tick_n += 1;
+        }
+        let e_mid = bench.eligibility(0, 1);
+        assert!(e_mid > 0.0 && e_mid < e_tag,
+            "trace must decay monotonically without pairing (e_tag={} e_mid={})", e_tag, e_mid);
+
+        // 290 more idle ticks (300 total): underflows to exactly zero and
+        // the active-trace set drains (0.97^300 ≈ 1e-4 of the tag value).
+        for _ in 0..290 {
+            bench.run_tick(tick_n, &mut neuro);
+            tick_n += 1;
+        }
+        assert_eq!(bench.eligibility(0, 1), 0.0,
+            "trace must decay to exactly zero over 300 idle ticks");
+        assert!(bench.edges.traces.is_empty(),
+            "decayed-away trace must be dropped from the active-trace set");
+    }
+
+    /// Design doc §4 test 3 (the three-factor payoff): co-firing at t tags
+    /// the synapse; a DA burst 20+ ticks later still strengthens it —
+    /// while the modulator-free window in between changes nothing.
+    #[test]
+    fn delayed_reward_strengths_eligible_synapse() {
+        let _guard = test_guard();
+        // Tag at t=2, 20 baseline ticks (M=0), then a DA burst (M=0.8).
+        let (w_tag, w_idle, w_window, _e) = t12_scenario(Some(0.9));
+
+        assert_eq!(w_idle, w_tag,
+            "with M(t) = 0 the eligible trace must NOT convert (no modulator, no learning)");
+        assert!(w_window > w_tag + 0.02,
+            "delayed DA burst must strengthen the eligible synapse (w_tag={:.6} w_window={:.6})",
+            w_tag, w_window);
+    }
+
+    /// Design doc §4 test 4 — the defining three-factor property: a tagged
+    /// (eligible) synapse with no modulator present does NOT change weight,
+    /// no matter how many ticks pass while the trace is alive.
+    #[test]
+    fn no_modulator_no_learning() {
+        let _guard = test_guard();
+        // Tag at t=2, then 30 ticks at M = 0 exactly.
+        let (w_tag, w_idle, w_window, e_window) = t12_scenario(None);
+
+        assert_eq!(w_idle, w_tag,
+            "M = 0 during idle: weight must not move");
+        assert_eq!(w_window, w_tag,
+            "coincidence with M ~ 0 tags but must NOT change weight — the defining three-factor property");
+        assert!(e_window > 0.0,
+            "the trace must still be alive (tagged, eligible — just not converted)");
+    }
+
+    /// Design doc §4 test 5: the modulator gates the learning rate — for
+    /// the same trace, a higher M produces a larger Δw.
+    #[test]
+    fn modulator_gates_learning_rate() {
+        let _guard = test_guard();
+        // Identical scripts (same tag, same trace trajectory); only the
+        // burst level differs: M = 0.2 vs M = 0.6.
+        let (_w_tag_a, _w_idle_a, w_a, _e_a) = t12_scenario(Some(0.3));
+        let (_w_tag_b, _w_idle_b, w_b, _e_b) = t12_scenario(Some(0.7));
+
+        assert!(w_a > 0.0 && w_b > w_a,
+            "higher modulator M must produce larger Δw for the same trace (w_low={:.6} w_high={:.6})",
+            w_a, w_b);
+    }
+
 }
 
 // ── Abstraction neurogenesis ─────────────────────────────────────────
@@ -874,8 +1205,8 @@ pub(crate) unsafe fn maybe_neurogenesis(
         let count2 = arena.count;
         let base_weight = cfg().initial_weight();
         for &ci in &cofiring {
-            add_edge(node_ptr2, count2, &mut arena.edges, abs_idx, ci, base_weight, 0, true);
-            add_edge(node_ptr2, count2, &mut arena.edges, ci, abs_idx, base_weight, 1, true);
+            add_edge(node_ptr2, count2, &mut arena.edges, abs_idx, ci, base_weight, 0.0, 0, true);
+            add_edge(node_ptr2, count2, &mut arena.edges, ci, abs_idx, base_weight, 0.0, 1, true);
         }
 
         let abstraction_drive = (cofire_drive / n_co.sqrt())
@@ -912,6 +1243,89 @@ pub(crate) fn capped_recurrent_drive(w: f32, received: f32, adapted_threshold: f
 #[inline]
 fn wta_drive_ratio(spike_soma: f32, threshold_floor: f32) -> f32 {
     (spike_soma.max(0.0) / threshold_floor.max(0.01)).clamp(0.5, 4.0)
+}
+
+/// T1.2 Phase 2c: per-tick eligibility-trace decay + modulator reinforcement
+/// (design doc RECON/T1_2_three_factor_design.md §3.2/§3.3).
+///
+/// DECAY: e *= trace_decay over the ACTIVE-trace set only — the TraceSet on
+/// the arena holds exactly the edges the LTP phase bumped within the decay
+/// tail (inserted by add_edge whenever trace_delta ≠ 0), never a 500M-slot
+/// arena sweep. Traces that decay below TRACE_PRUNE_EPS are zeroed and
+/// dropped from the set (in-place compaction of dead keys).
+///
+/// REINFORCE: Δw = M(t) · e(t) for every surviving eligible edge while a
+/// modulator is present. This is the three-factor payoff: co-firing at tick
+/// t tags (Phase 3 of an earlier tick); a reward (DA burst) at tick t+50
+/// still strengthens those synapses until the trace decays — something
+/// two-factor STDP cannot express.
+///
+/// M = phasic DA + phasic NE: each nucleus concentration ABOVE its own
+/// tonic firing rate (vta_rate / lc_rate are the brainstem's tonic
+/// references — the same quantities decay() drives toward during sleep).
+/// Waking baseline (DA ≈ VTA tonic, NE ≈ LC tonic) gives M = 0 exactly:
+/// coincidence alone must not learn (the defining three-factor property).
+/// Only genuine phasic bursts convert traces. During NREM both
+/// concentrations converge to their state-dependent tonic rates, so M ≈ 0
+/// and replay tags without converting until ACh sleep-gating lands
+/// (design doc §3.3 defers ACh to the sleep-phase work).
+///
+/// ANTI-CAUSAL LTD stays INSTANT (design doc §3.2 "decide in impl"): the
+/// trace carries CAUSAL credit only (pre before post). Anti-causal timing
+/// (post fired before pre) has no deferred credit to wait for — it is
+/// pruned on the spot, the standard treatment in three-factor rules where
+/// the trace marks causal credit (Frémaux & Gerstner 2016; e-prop applies
+/// instant negative updates for negative RPE). Gating LTD through an
+/// anti-causal trace would add per-edge state for no first-increment gain.
+unsafe fn trace_decay_and_reinforce(
+    node_ptr: *mut Node,
+    edge_ptr: *mut Edge,
+    edges: &mut EdgeArena,
+    neuro: &Neuromodulators,
+) {
+    if edges.traces.is_empty() { return; }
+
+    let da_phasic = (neuro.dopamine - neuro.vta_rate).max(0.0);
+    let ne_phasic = (neuro.norepinephrine - neuro.lc_rate).max(0.0);
+    let m = da_phasic + ne_phasic;
+
+    let decay = cfg().trace_decay();
+    let weight_cap = cfg().weight_cap();
+
+    // Single pass: decay first (time passes), then reinforce survivors.
+    // Dead keys are compacted out in place; `truncate` re-syncs the dedup
+    // index. Bounded by the active-trace count — see TraceSet docs.
+    let mut write = 0usize;
+    for read in 0..edges.traces.keys.len() {
+        let (owner, slot) = edges.traces.keys[read];
+        let n = &*node_ptr.add(owner as usize);
+        // Defensive: a key can only outlive its slot if a future code path
+        // shrinks edge blocks without rebuilding the set (SHY does rebuild).
+        if slot as usize >= n.edge_count as usize { continue; }
+        let off = n.edge_offset as usize;
+        let e = &mut *edge_ptr.add(off + slot as usize);
+
+        if !e.eligibility.is_finite() {
+            e.eligibility = 0.0;
+            continue; // corrupt trace — drop the key
+        }
+        e.eligibility *= decay;
+        if e.eligibility < TRACE_PRUNE_EPS {
+            e.eligibility = 0.0; // decayed to ~0 — drop the key
+            continue;
+        }
+
+        if m > 0.0 {
+            // Δw = M(t) · e(t): the modulator converts the tagged trace.
+            e.weight = saturate_weight(e.weight + m * e.eligibility, weight_cap);
+        }
+
+        if write != read {
+            edges.traces.keys[write] = (owner, slot);
+        }
+        write += 1;
+    }
+    edges.traces.truncate(write);
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -1316,6 +1730,14 @@ pub(crate) unsafe fn tick(
         }
     }
 
+    // ── Phase 2c: T1.2 three-factor — trace decay + modulator reinforcement
+    // (design doc §3.2/§3.3). Runs after Phase 2b so the freshest M(t)
+    // (this tick's RPE-driven DA/NE update) converts the traces tagged by
+    // earlier ticks' causal pairing. O(active traces) — the TraceSet holds
+    // exactly the edges the LTP bumped within the decay tail, never a
+    // 500M-slot arena sweep (tick budget ~1ms). See trace_decay_and_reinforce.
+    trace_decay_and_reinforce(node_ptr, edge_ptr, edges, neuro);
+
     // ── Phase 3: STDP LTP — region-local co-firing strengthens edges ─
     buf_wake.clear();
     buf_wake.extend(active.iter().copied());
@@ -1362,7 +1784,10 @@ pub(crate) unsafe fn tick(
                 // (future work), not Hebbian plasticity gating.
                 let dw = cfg().ltp_rate() * temporal_decay * sim * (1.0 + neuro.norepinephrine);
                 stats.ltp_events += 1;
-                if add_edge(node_ptr, node_count, edges, other, si, dw, 0, true) { stats.new_edges += 1; }
+                // Three-factor rule (T1.2): bump the eligibility trace (NE-gated via dw),
+                // NOT the weight. The weight change is deferred to the DA-reinforcement
+                // phase (Δw = M(t) · e), which fires when the reward signal arrives.
+                if add_edge(node_ptr, node_count, edges, other, si, 0.0, dw, 0, true) { stats.new_edges += 1; }
 
                 // Embedding drift: co-firing pulls positions together.
                 // Symmetric: both neurons move equally (same rate as LTD
@@ -1500,6 +1925,11 @@ pub(crate) unsafe fn sleep_cycle(
         }
         n.edge_count = write as u16;
     }
+    // T1.2: SHY pruning compacts each node's edge block IN PLACE — surviving
+    // edges shift slots, so the TraceSet's (owner, slot) keys are stale.
+    // Rebuild from the arena (O(edges), once per sleep — sleep already walks
+    // every edge twice: SHY mean pass + pruning pass, then compact).
+    arena.edges.traces.rebuild(node_ptr, count, edge_ptr);
     // Bias the network toward the potassium floor before replay rather than
     // hard-zeroing every membrane. NREM down states suppress excitability, but
     // they are not a perfect state erase.
