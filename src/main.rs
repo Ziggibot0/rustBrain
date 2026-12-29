@@ -388,7 +388,7 @@ async fn main() -> io::Result<()> {
                 sentences_ingested += 1;
                 words_ingested += words.len() as u64;
                 diag_logger.write_event(tick_n, "input",
-                    &format!("words={} text={}", words.len(), &text_input.sentence[..text_input.sentence.len().min(120)]));
+                    &format!("words={} text={}", words.len(), text_input.sentence.chars().take(120).collect::<String>()));
 
                 // ── Create nodes and wire edges ──────────────────────────
                 // Developmental prior: nodes start from a deterministic
