@@ -100,6 +100,9 @@
 6. [ ] T1.5 — define measurable emergence targets (the credit milestones): next-word stability on
    held-out corpus sentences, σ ≈ 1 criticality (branching-ratio estimator), recall recovered
    after replay/sleep, firing rate in 5–10% band. Numbers here = the preprint (T4).
+   **Framing (Sean, 12-28): these are windows to hover in perpetually, not setpoints to converge to
+   — the target is astability (perpetual imbalance, balance asymptotic/unachievable). Equilibrium =
+   death. Measure "distance from balance": must stay >0, stay in-window, keep driving correction.**
 7. [ ] T0 push (after #1), then pick T2 (limbic daemon) or T3 (forkable memory) as the product
    face of T1.
 
@@ -166,3 +169,20 @@
   regression). Committing + pushing as the dated priority stamp (design doc §6). Next: T1.3
   (k-WTA activity floor). Scoop-watch 12-21 + 12-28: quiet, no convergence, no publish-first
   trigger (logs in DEPENDENCIES.md).
+- 2026-12-28 (Sean): target dynamics = ASTABLE, not stable. "Working" = perpetual imbalance held
+  inside an identified window: the imbalance drives corrective action, balance is an asymptote
+  approached but never reached. Equilibrium = death ("otherwise it just stops"). Reframes T1.5:
+  the health targets (firing rate 5–10%, mean weight, branching ratio ~1.0) are WINDOWS to be
+  perpetually maintained within — fluctuating, never settling — NOT fixed points to converge to and
+  hold. Criticality (σ≈1) is the anchor: a dynamic regime, not a settled state. Supersedes the
+  April docs' "equilibrium framework / seek operating point / maintain target" wording, which reads
+  as convergence; the mechanics (asymptotic soft clamps, equilibrium updater holding the system near
+  criticality) already agree — the wording was the backwards part.
+- 2026-12-29 (Sean): goal framing — ADDITIVE, nothing removed. The emergence hypothesis (paper §2.1)
+  stands as the underlying bet. Alternate phrasing for what the experiment concretely demonstrates,
+  kept alongside it: **online learning from raw experience on little RAM — runs on a laptop /
+  commodity hardware, no GPU, no datacenter.** Sharper and more directly demonstrable than "cognition
+  emerges" (one is a thing you can show; the other invites skepticism). Already true in practice: the
+  April brain was built on a T14 laptop; the mechanism is memmap lazy-paging (paper §2.3 / §3.2).
+  Both framings kept — emergence = the bet, online-little-RAM = the falsifiable demonstration.
+  (Also added as a marked blockquote in PAPER.md §2.1.)

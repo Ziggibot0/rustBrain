@@ -34,6 +34,8 @@ Biology works differently. The brain did not evolve separate modules for languag
 
 rustBrain takes the emergence hypothesis seriously. Rather than adding modules, we implement physics. Rather than training objectives, we provide experience. Rather than hyperparameter searches, we let the system find its own equilibrium. And rather than evaluating against benchmarks, we observe what dynamics emerge.
 
+> **Added 2026-12-29 (Sean) — additive; §2.1 stands as written.** Alternate framing for what this work demonstrates, kept alongside the emergence hypothesis: **online learning from raw experience on little RAM.** The system runs on a laptop / commodity hardware (CPU + memory-mapped files, no GPU, no datacenter — §2.3, §3.2) and learns incrementally as experience arrives, with no offline batch training and no gradient descent. This is the sharper, more directly demonstrable claim; the emergence hypothesis above remains the underlying bet. Both are kept.
+
 ### 2.2 Why Spiking?
 
 Rate-coded artificial neural networks — the standard framework since the perceptron — collapse the temporal dimension of neural computation into a single activation value. This is convenient but lossy. Real neurons communicate through discrete spikes whose *timing* carries information. Spike-timing-dependent plasticity (STDP), the dominant form of synaptic learning in cortex, depends on the precise temporal relationship between pre- and post-synaptic spikes: pre-before-post strengthens connections (LTP), post-before-pre weakens them (LTD). This temporal asymmetry is the engine of sequence learning — it is how the brain encodes "A came before B" in the weights of the synapse from A to B.
