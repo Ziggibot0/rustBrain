@@ -1,4 +1,4 @@
-# rustBrain — project map (mapped 2026-12-16 by Deidre)
+# rustBrain — project map (mapped 2026-12-16 by Juniper)
 
 Location: `C:\Users\skell\Desktop\rustBrain\rustBrain\` (nested — outer folder only contains the inner one)
 Crate name: **`caden`** v4.0.0. Magic: `0xCADE_0007_0000_0000` (brain), `0xCADE_ED6E_...` (edges).

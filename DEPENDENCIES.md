@@ -1,7 +1,7 @@
 # DEPENDENCIES & WATCH LIST — rustBrain
 
 > Every known dependency of this project, and the literature watch list for scoop detection.
-> Maintained by Deidre. Last updated 2026-12-17.
+> Maintained by Juniper. Last updated 2026-12-28.
 
 ## Code
 - `src/physics.rs` — equilibrium_update (L79), tick (L711), sleep_cycle (L1181),
@@ -29,11 +29,11 @@
 - Rust toolchain: cargo 1.98.0 ✓ on this machine (built here; the original Lenovo T14 Gen4 is gone
   from the loop). `cargo check` needs network (registry cache exists but index missing → online).
 - Disk: 298G free ✓ (bins need ~10GB). RAM: 63GB ✓ (memmap of 10GB is fine).
-- Ports: 7070 (brain HTTP), 8091 (llama-server = Deidre's inference).
-- **Operational**: llama-server must run with `-np 2` (`Desktop\Deidre LLM.cmd`) for recon/delegate
+- Ports: 7070 (brain HTTP), 8091 (llama-server = Juniper's inference).
+- **Operational**: llama-server must run with `-np 2` (`Desktop\Juniper LLM.cmd`) for recon/delegate
   agents to survive — 4 slots share one 262,144-token KV pool; without -np 2 the pool exhausts and
   delegates die mid-run ("model server rejected this request as too large"). Current live process
-  was started WITHOUT -np 2 — restart from the .cmd when convenient (cold-restarts Deidre's session KV).
+  was started WITHOUT -np 2 — restart from the .cmd when convenient (cold-restarts Juniper's session KV).
 
 ## Git / Credit
 - Repo: local only until T0 push. No remote configured yet.
@@ -65,6 +65,24 @@ Competition (backprop/teacher spiking LMs — the bar "close" must beat):
 Hardware (T5):
 - **Loihi 2 three-factor brief** (Intel 2021). **Darwin3** — PMC11060491 (2.35M neurons/chip).
   **SpiNNaker2** — arXiv 2607.24396. **Hala Point** (1.15B neurons).
+
+Scan log:
+- 2026-12-28 weekly scoop-watch: quiet week. Dec 18–28 window (plus SNN-Daily-Arxiv digest sweep,
+  updated 12-28). Adjacent-only, no convergence on T1–T4, no publish-first trigger:
+  2612.33343 "When Weak Attention Goes Silent" (Dec 20, ICLR 2027 — ANN→SNN LM conversion repair,
+  competition bar); 2612.29758 "Thresholds, Not Normalization" (Dec 17 — homeostatic spiking layer,
+  T1-adjacent stabilization but threshold-based, different mechanism than spectral cap);
+  2612.37466 plasticity/stability/criticality "distinct coordinates" (Dec 22 — theory, T1-adjacent
+  framing); 2612.36394 Firefly multiplier-free spiking SSM (Dec 22 — hardware/deployment, T5-adjacent).
+  Missed-earlier STDP theory pair (Dec 4, pre-dates last scan window): 2612.04176 + 2612.07920
+  (Danesh/Valizadeh — STDP window shape + decorrelated-input pattern division; single-population
+  pattern learning, T1-adjacent, not language-scale). EMBER still v1 (no revision). SMCF (2612.08880,
+  Dec 5) spiking sentiment analysis — T2-adjacent at best, hybrid BERT, not a limbic daemon.
+- 2026-12-21 weekly scoop-watch: quiet week, no convergence on T1–T4. EMBER still v1 (no new
+  version). Adjacent-only items logged: ITL-RSTDP (arXiv 2612.24685, hardware R-STDP engine, T1/T2
+  adjacent); CA3 pattern storage at reduced scales (2612.25084, T3 adjacent); Biological Realism in
+  SNNs tests reward-modulated plasticity (2612.25274, T1 adjacent, MNIST-scale); parallel spiking LM
+  StateLeaky (2612.06446, Dec 3, competition bar — trails GRU/Transformer). No publish-first trigger.
 
 ## People
 - Sean — author, ideas, credit. Handle: Ziggibot0 (GitHub). ORCID: open item.

@@ -1,9 +1,9 @@
 # PROJECT THREAD — rustBrain (crate: caden)
 
-> Master thread document. Maintained by Deidre (Hermes agent, profile `deidre`).
+> Master thread document. Maintained by Juniper (Hermes agent, profile `deidre`).
 > Purpose: this project never goes silent again. Status, next actions, and decisions live here.
 > This file travels with the folder. Companions: `TRAJECTORIES.md`, `DEPENDENCIES.md`.
-> Last updated: 2026-12-17 by Deidre.
+> Last updated: 2026-12-28 by Juniper.
 
 ## Identity
 - **What it is**: a self-organizing text-emergence engine — a spiking brain on CPU, no backprop,
@@ -80,8 +80,16 @@
    full pass-through); (c) cross-tick firing tracked via `last_spike >= 2`,
    not `fire_count > 0` — fire_count decays to 0 by the next tick (Ca²⁺
    clearance) for a target that fired, so fire_count is a lagging indicator.
-3. [ ] T1.2 — three-factor conversion: bounded per-edge eligibility trace e; Δw = M(t)·e(t);
+3. [~] T1.2 — three-factor conversion: bounded per-edge eligibility trace e; Δw = M(t)·e(t);
    wire existing DA/NE/ACh as modulator M. Test: mean weight stays ≥ 0 under LTD-dominant config.
+   **VERIFIED GREEN 2026-12-28**: builder proc_9a85cb8fca88 delivered the full implementation
+   (uncommitted in tree): Edge.eligibility field, EDGE_MAGIC v8, add_edge trace_delta param,
+   TRACE_DECAY/TRACE_CAP knobs, per-tick trace decay, DA+NE reinforcement phase (Δw = M·e),
+   LTP tags instead of direct weight writes. All 5 design tests present + passing
+   (eligibility_trace_set_by_causal_pairing, eligibility_trace_decays,
+   delayed_reward_strengths_eligible_synapse, no_modulator_no_learning,
+   modulator_gates_learning_rate). Full suite 24/24 GREEN on GNU toolchain.
+   Next: commit + push (dated priority stamp per design doc §6), then T1.3.
 4. [ ] T1.3 — k-WTA activity floor per column + input-current normalization + multiplicative
    (weight-dependent) STDP term. Test: active_count ∈ [k, N]; silence and avalanche classes both
    unreachable; negative-mean-weight collapse class unreachable.
@@ -99,19 +107,19 @@
 - 2026-04-11 (Sean, from git): deleted `speech.rs`/`media.rs`, removed speech channel from
   main.rs — brain returned to pure physics after the Broca cascade experiments.
 - 2026-04-07 (Sean): `bigRefactorPreBroca` — monolith split into arena/physics/routes/books/etc.
-- 2026-12-17 (Deidre): literature evaluation complete (`RECON/`). Worth pursuing: sleep/replay +
+- 2026-12-17 (Juniper): literature evaluation complete (`RECON/`). Worth pursuing: sleep/replay +
   SHY consolidation (best-validated piece), neuromodulated plasticity, diagnostic/criticality
   tooling, persistent memmapped substrate. Park/demote: cognition-from-physics-alone claim (→
   hypothesis with measurable targets), Broca cascade (stub at death), trigram-hash as sole prior,
   5M-neuron scale bet (stabilize small first).
-- 2026-12-17 (Deidre): PM system stood up — this doc + TRAJECTORIES.md + DEPENDENCIES.md +
+- 2026-12-17 (Juniper): PM system stood up — this doc + TRAJECTORIES.md + DEPENDENCIES.md +
   `deidre\projects\REGISTRY.md` + weekly arxiv scoop-watch cron + skill `project-thread-holder`.
   Rationale: Sean's pattern is invent → distract → scooped; the fix is dated public artifacts and
   a thread-holder that flags projects going silent. "Close" isn't enough.
-- 2026-12-17 (Deidre): T0 local commit made — April-11 working tree snapshot; 4GB binaries
+- 2026-12-17 (Juniper): T0 local commit made — April-11 working tree snapshot; 4GB binaries
   untracked (GitHub 100MB/file limit); brain.bin/edges.bin preserved on disk + in
   `Desktop\rustBrain.zip` backup.
-- 2026-12-17 (Deidre): T1.1 mechanism decision — per-target per-tick recurrent drive budget
+- 2026-12-17 (Juniper): T1.1 mechanism decision — per-target per-tick recurrent drive budget
   (structural contraction) instead of a per-column spectral-radius/eigenvalue cap. Rationale:
   (a) O(1) in the hot loop, no eigensolve; (b) propagation already row-normalizes each
   spiker's OUTGOING energy per spike, but INCOMING accumulation per target was unbounded —
@@ -120,13 +128,13 @@
   divergence even before T1.4 deletes stability_profile. Reconciles with main.rs's "no
   artificial cap" design rule: this bounds worst-case per-tick gain (a constraint on the
   plant), not active-set size (a control loop).
-- 2026-12-17 (Deidre): build environment — MSVC toolchain is GONE (vswhere registry points
+- 2026-12-17 (Juniper): build environment — MSVC toolchain is GONE (vswhere registry points
   at C:\Users\skell\vsbuildtools but the directory is MISSING; no gcc/mingw anywhere on the
   machine). Installed stable-x86_64-pc-windows-gnu via rustup (self-contained MinGW).
   Build/test with: `rustup run stable-x86_64-pc-windows-gnu cargo ...`. April binaries were
   MSVC-built; GNU rebuild is functionally identical. Repair option if Sean wants MSVC back:
   reinstall VS Build Tools 2022 with the "Desktop development with C++" workload.
-- 2026-12-17 (Deidre): novelty-check recon landed (RECON/novelty_check.md, subagent). Verdict:
+- 2026-12-17 (Juniper): novelty-check recon landed (RECON/novelty_check.md, subagent). Verdict:
   each component alone is largely published in some form; the defensible novelty is the
   INTEGRATION — "instability unreachable by construction as the replacement for feedback
   control in a neuromodulated three-factor SNN whose memory is sleep/replay." Nearest
@@ -140,7 +148,7 @@
   bound) — a sibling of the per-column spectral cap; both are "stability by construction."
   Paper should present the mechanism family honestly and claim the integration + the local
   O(1) instantiation.
-- 2026-12-17 (Deidre): BUILD CHAIN FIXED + fully root-caused (see BUILD_ENV.md). Two gaps in
+- 2026-12-17 (Juniper): BUILD CHAIN FIXED + fully root-caused (see BUILD_ENV.md). Two gaps in
   the rust GNU toolchain: (1) no `as.exe` — dlltool spawns it for raw-dylib import libs →
   CreateProcess death; fixed by deploying binutils 2.47 `as.exe` + zlib `libz-1.dll` (MSYS2
   packages, bsdtar-extracted) into the toolchain self-contained dir + `.toolchain-shim`.
@@ -153,3 +161,8 @@
   `deduce_name` dash trap (renamed dlltool-real.exe made it resolve `as` → nonexistent
   `dlltool-as`, stat-check skipped for backslash paths) and cmd.exe's inability to read ADS.
   Full T1.1 test build now running.
+- 2026-12-28 (Juniper): T1.2 verified — builder's full three-factor implementation (trace decay +
+  DA/NE reinforcement + 5 design tests) tested on GNU toolchain: 24/24 GREEN (5 new + 19
+  regression). Committing + pushing as the dated priority stamp (design doc §6). Next: T1.3
+  (k-WTA activity floor). Scoop-watch 12-21 + 12-28: quiet, no convergence, no publish-first
+  trigger (logs in DEPENDENCIES.md).

@@ -1,7 +1,7 @@
 # TRAJECTORIES — rustBrain
 
 > Every avenue this project can take, with prerequisites, dependencies, effort, risk, and the
-> FIRST PUBLIC ARTIFACT that earns credit for each. Maintained by Deidre. Last updated 2026-12-18.
+> FIRST PUBLIC ARTIFACT that earns credit for each. Maintained by Juniper. Last updated 2026-12-18.
 > Rule: a trajectory is not "done working on" until its first public artifact exists. Dated
 > artifacts are priority stamps; private progress is invisible.
 
@@ -116,8 +116,8 @@
   first (preprint stamp) or differentiate (move to next trajectory). [cron: see registry note]
 - **Publication checkpoint rule**: any trajectory idle > 30 days without its first public artifact
   → flagged in weekly review. "Close" isn't enough.
-- **Thread holder**: Deidre maintains PROJECT_THREAD.md / TRAJECTORIES.md / DEPENDENCIES.md in this
+- **Thread holder**: Juniper maintains PROJECT_THREAD.md / TRAJECTORIES.md / DEPENDENCIES.md in this
   folder + `deidre\projects\REGISTRY.md`; logs every decision.
 - **Recon protocol**: subagents with hard context budgets (~55K tokens, web_extract char_limit
   ≤ 7000); cited findings land in `RECON/`; local llama-server must run with `-np 2`
-  (`Deidre LLM.cmd`) or delegates die on KV-pool exhaustion.
+  (`Juniper LLM.cmd`) or delegates die on KV-pool exhaustion.

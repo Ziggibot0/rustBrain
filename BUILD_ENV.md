@@ -1,7 +1,7 @@
 # BUILD_ENV — rustBrain toolchain situation & fixes
 
 > How to build this crate on this machine, and every trap we hit getting there.
-> Maintained by Deidre. Last updated: 2026-12-17.
+> Maintained by Juniper. Last updated: 2026-12-17.
 
 ## The situation
 
