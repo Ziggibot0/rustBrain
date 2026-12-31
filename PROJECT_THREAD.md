@@ -90,9 +90,14 @@
    delayed_reward_strengths_eligible_synapse, no_modulator_no_learning,
    modulator_gates_learning_rate). Full suite 24/24 GREEN on GNU toolchain.
    Next: commit + push (dated priority stamp per design doc §6), then T1.3.
-4. [ ] T1.3 — k-WTA activity floor per column + input-current normalization + multiplicative
-   (weight-dependent) STDP term. Test: active_count ∈ [k, N]; silence and avalanche classes both
-   unreachable; negative-mean-weight collapse class unreachable.
+4. [x] T1.3 — DONE 2026-12-31: k-WTA activity floor per column + input-current normalization +
+   multiplicative (weight-dependent) STDP. Design doc RECON/T1_3_kwta_design.md; mechanisms in
+   physics.rs (normalized_input_drive + tick() hunks), knobs wta_floor_k=2 / input_norm_frac=0.5
+   (ParamMeta only, not config.json — T1.1 precedent). Suite 28/28 GREEN (baseline 24/24 + 4 new
+   acceptance tests, zero regressions). All three April death classes structurally unreachable:
+   silence (k-WTA floor), unbounded avalanche (divisive normalization, fan-in ~sqrt),
+   negative-mean-weight collapse (multiplicative sign-preserving LTD). Committed + pushed as the
+   dated stamp. Next: T1.4 (or live-run validation of T1.3 on Sean's go).
 5. [ ] T1.4 — controller restructure: two-timescale split (fast dynamics per tick, parameters as
    slow reduced model), integral time constant ≥ ~4× total loop delay, one controlled variable
    per integrator, event-triggered parameter updates. DELETE `stability_profile`. Test: the
@@ -186,3 +191,31 @@
   April brain was built on a T14 laptop; the mechanism is memmap lazy-paging (paper §2.3 / §3.2).
   Both framings kept — emergence = the bet, online-little-RAM = the falsifiable demonstration.
   (Also added as a marked blockquote in PAPER.md §2.1.)
+- 2026-12-30 (Juniper): T1.3 dispatched to builder (deleg_be72549a) — k-WTA activity floor +
+  input-current normalization + multiplicative weight-dependent STDP. Deliverable: design doc
+  T1_3_kwta_design.md + uncommitted implementation, suite green (baseline 24/24). Juniper verifies
+  tree + reruns full suite, then commits/pushes as the dated stamp. Registry row updated.
+- 2026-12-30 (Juniper): first T1.3 dispatch (deleg_be72549a) died to a gateway context-compression
+  collision after recon only — no code written, tree clean. Recon salvaged into the re-dispatch
+  (deleg_c0a87f13): baseline 24/24 confirmed; util.rs saturate_weight = cap·tanh(w/cap) is the
+  existing bounded-weight primitive to compose with.
+- 2026-12-31 (Juniper): second dispatch (deleg_c0a87f13) died the same gateway compression
+  collision (3.5h, 59 calls) — but after real progress: design doc RECON/T1_3_kwta_design.md
+  complete (k-WTA per-column suppression budget; divisive normalization normalized = applied·N/(N+received);
+  multiplicative LTD w·(1−c), c = clamp(D/weight_cap,0,1); knobs wta_floor_k=2, input_norm_frac=0.5),
+  constants.rs + config.rs knob wiring done. Resumed via action=continue (deleg_c80a73bc) — child
+  keeps its context, finishes getter macros + physics.rs hunks + 4 tests. Target 28/28.
+- 2026-12-31 (Juniper): third dispatch (deleg_c80a73bc) died the same gateway compression collision
+  (43m, 15 calls) — after the physics: all three T1.3 mechanisms landed in physics.rs
+  (normalized_input_drive + tick() hunks, multiplicative LTD w·(1−c) via saturate_weight, k-WTA
+  per-column suppression budget) + types.rs TickStats.input_norm_events + config getters. Only the
+  four §5 acceptance tests were missing. Juniper took T1.3 over manually — three consecutive
+  delegate deaths to the same gateway error at session end; delegation stopped for this task.
+  Wrote the four tests (wta_floor_case bench: 12 nodes, 4 firing, 8 dormant-viable, strong WTA
+  0.5; T12Bench for the multiplicative-LTD discrimination case — ltd_rate raised on the atomic so
+  one event carries additive magnitude that WOULD drive the old rule negative). **Suite 28/28
+  GREEN, first run** (24 baseline + 4 new, zero regressions). Committed + pushed as the dated
+  stamp. T1.3 complete: the three April death classes are now structurally unreachable —
+  silence (k-WTA floor, k=2 default), unbounded avalanche (divisive normalization, fan-in ~sqrt),
+  negative-mean-weight collapse (multiplicative sign-preserving LTD). Next: T1.4 controller
+  restructure, or live-run validation of T1.3 on Sean's go.

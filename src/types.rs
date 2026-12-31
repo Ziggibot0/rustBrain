@@ -129,6 +129,9 @@ pub(crate) struct TickStats {
     /// T1.1: times the per-tick recurrent drive budget clamped positive
     /// drive (structural contraction engaged).
     pub(crate) drive_capped_events: usize,
+    /// T1.3: times divisive input-current normalization attenuated a
+    /// positive marginal (fan-in saturation engaged).
+    pub(crate) input_norm_events: usize,
 }
 
 #[derive(Default, Clone, Serialize)]

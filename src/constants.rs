@@ -56,6 +56,17 @@ pub(crate) const TARGET_MEAN_WEIGHT: f32 = 0.12; // homeostatic weight setpoint 
 // depression-dominant STDP — see PROJECT_THREAD.md.)
 pub(crate) const RECURRENCE_DRIVE_CAP_FRAC: f32 = 0.9;
 
+// ── Input-current normalization (T1.3) ──────────────────────────────
+// Divisive (normalizing) saturation of a target's accumulated positive
+// recurrent drive: each marginal is divided by (N + received), N = frac ×
+// the target's adaptive threshold. Fan-in then grows sublinearly (~sqrt)
+// in the number of converging sources instead of linearly, so an avalanche
+// cannot run away even across multi-tick accumulation; composes with the
+// T1.1 hard per-tick budget (both bounds apply). First source passes at
+// full capped drive (received = 0 → factor 1). Structural bound, not a
+// controller: the network hovers inside the window, never seeks it.
+pub(crate) const INPUT_NORM_FRAC: f32 = 0.5;
+
 // Membrane hierarchy: one base timescale, level multipliers are fixed
 // from neuroscience (cortical gradient: V1 ~20ms, IT ~100ms, PFC ~300ms).
 // base_half_life sets the trigram timescale; higher levels are multiples.
@@ -152,6 +163,14 @@ pub(crate) const STP_DEPRESSION_SCALE: f32 = 0.002; // vesicle depletion rate
 // shared inhibitory pool, not specific wiring.
 pub(crate) const WTA_INHIBITION: f32 = 0.25;   // soma reduction per competitor
 pub(crate) const WTA_MAX_TARGETS: usize = 8;   // max neurons suppressed per spike
+// T1.3 activity floor: minimum eviction-viable (soma >= active_epsilon)
+// members per column that lateral inhibition may not suppress below in a
+// single tick. WTA carries a per-column budget of (viable - k) knockouts,
+// shared across the column's firing neurons per tick; k = 0 disables the
+// floor (legacy unbounded suppression). Makes total silence structurally
+// unreachable. A bound on the operator, not a target — nothing drives
+// activity toward k.
+pub(crate) const WTA_FLOOR_K: usize = 2;
 
 // ── Neuromodulation (emergent from compartment mismatch) ────────────
 pub(crate) const NE_DECAY: f32 = 0.95;

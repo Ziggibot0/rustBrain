@@ -61,6 +61,9 @@ pub(crate) struct BrainConfig {
     pub(crate) stp_depression_scale:   AtomicU32,
     pub(crate) wta_inhibition:         AtomicU32,
     pub(crate) wta_max_targets:        AtomicUsize,
+    // T1.3: k-WTA activity floor — minimum eviction-viable members per
+    // column that lateral inhibition may not suppress below in one tick.
+    pub(crate) wta_floor_k:            AtomicUsize,
 
     // ── Neuromodulation ─────────────────────────────────────────────
     pub(crate) ne_decay:               AtomicU32,
@@ -112,6 +115,9 @@ pub(crate) struct BrainConfig {
     // fraction of the adaptive threshold. < 1.0 ⇒ single-tick runaway is
     // structurally unreachable (per-tick gain bounded below 1).
     pub(crate) recurrence_drive_cap_frac: AtomicU32,
+    // T1.3: input-current normalization — divisive gain N = frac × target's
+    // adaptive threshold; fan-in drive saturates sublinearly (avalanche bound).
+    pub(crate) input_norm_frac:        AtomicU32,
     pub(crate) base_half_life:         AtomicU32,
     pub(crate) reverb_fraction:        AtomicU32,
     pub(crate) neurogenesis_sigma:     AtomicU32,
@@ -164,6 +170,7 @@ impl BrainConfig {
             stp_depression_scale:   AtomicU32::new(STP_DEPRESSION_SCALE.to_bits()),
             wta_inhibition:         AtomicU32::new(WTA_INHIBITION.to_bits()),
             wta_max_targets:        AtomicUsize::new(WTA_MAX_TARGETS),
+            wta_floor_k:            AtomicUsize::new(WTA_FLOOR_K),
             ne_decay:               AtomicU32::new(NE_DECAY.to_bits()),
             da_decay:               AtomicU32::new(DA_DECAY.to_bits()),
             mismatch_ach_rate:      AtomicU32::new(MISMATCH_ACH_RATE.to_bits()),
@@ -196,6 +203,7 @@ impl BrainConfig {
             ltp_ltd_ratio:          AtomicU32::new(LTP_LTD_RATIO.to_bits()),
             target_mean_weight:     AtomicU32::new(TARGET_MEAN_WEIGHT.to_bits()),
             recurrence_drive_cap_frac: AtomicU32::new(RECURRENCE_DRIVE_CAP_FRAC.to_bits()),
+            input_norm_frac:        AtomicU32::new(INPUT_NORM_FRAC.to_bits()),
             base_half_life:         AtomicU32::new(BASE_HALF_LIFE.to_bits()),
             reverb_fraction:        AtomicU32::new(REVERB_FRACTION.to_bits()),
             neurogenesis_sigma:     AtomicU32::new(NEUROGENESIS_SIGMA.to_bits()),
@@ -299,6 +307,7 @@ impl BrainConfig {
             "ltp_ltd_ratio"        => &self.ltp_ltd_ratio,
             "target_mean_weight"   => &self.target_mean_weight,
             "recurrence_drive_cap_frac" => &self.recurrence_drive_cap_frac,
+            "input_norm_frac"      => &self.input_norm_frac,
             "base_half_life"       => &self.base_half_life,
             "reverb_fraction"      => &self.reverb_fraction,
             "neurogenesis_sigma"   => &self.neurogenesis_sigma,
@@ -332,6 +341,7 @@ impl BrainConfig {
             "active_cap"           => &self.active_cap,
             "neurogenesis_min_cofire" => &self.neurogenesis_min_cofire,
             "wta_max_targets"      => &self.wta_max_targets,
+            "wta_floor_k"          => &self.wta_floor_k,
             _ => return None,
         })
     }
@@ -345,6 +355,7 @@ impl BrainConfig {
             ParamMeta { name: "ltp_ltd_ratio", value: af32_load(&self.ltp_ltd_ratio) as f64, default: LTP_LTD_RATIO as f64, min: 1.0, max: 20.0, step: 0.5, category: "Equilibrium", description: "LTP/LTD strength ratio (BCM theory). Absolute rates auto-calibrate.", kind: "f32", derived: false },
             ParamMeta { name: "target_mean_weight", value: af32_load(&self.target_mean_weight) as f64, default: TARGET_MEAN_WEIGHT as f64, min: 0.02, max: 0.50, step: 0.01, category: "Equilibrium", description: "Homeostatic weight setpoint. STDP rates self-tune around this.", kind: "f32", derived: false },
             ParamMeta { name: "recurrence_drive_cap_frac", value: af32_load(&self.recurrence_drive_cap_frac) as f64, default: RECURRENCE_DRIVE_CAP_FRAC as f64, min: 0.1, max: 1.5, step: 0.05, category: "Structure", description: "T1.1 structural contraction: per-target per-tick recurrent drive capped at this × adaptive threshold. Below 1.0, single-tick runaway is unreachable by construction. Free parameter — the brain tunes thresholds, this tunes the bound.", kind: "f32", derived: false },
+            ParamMeta { name: "input_norm_frac", value: af32_load(&self.input_norm_frac) as f64, default: INPUT_NORM_FRAC as f64, min: 0.05, max: 5.0, step: 0.05, category: "Structure", description: "T1.3 input-current normalization: divisive gain N = this × adaptive threshold. Convergent drive saturates sublinearly (~sqrt) in fan-in, so unbounded avalanche is unreachable; composes with the T1.1 drive cap. First source passes unattenuated.", kind: "f32", derived: false },
             ParamMeta { name: "base_half_life", value: af32_load(&self.base_half_life) as f64, default: BASE_HALF_LIFE as f64, min: 20.0, max: 200.0, step: 5.0, category: "Equilibrium", description: "Trigram half-life in ticks. Word=2×, abstraction=34×. Longer sequence persistence comes from recurrence and replay.", kind: "f32", derived: false },
             ParamMeta { name: "reverb_fraction", value: af32_load(&self.reverb_fraction) as f64, default: REVERB_FRACTION as f64, min: 0.01, max: 0.20, step: 0.01, category: "Equilibrium", description: "Reverb boost as fraction of mean weight.", kind: "f32", derived: false },
             ParamMeta { name: "neurogenesis_sigma", value: af32_load(&self.neurogenesis_sigma) as f64, default: NEUROGENESIS_SIGMA as f64, min: 1.0, max: 4.0, step: 0.25, category: "Equilibrium", description: "σ above chance co-firing for neurogenesis. Lower = more abstractions.", kind: "f32", derived: false },
@@ -387,6 +398,7 @@ impl BrainConfig {
             ParamMeta { name: "stp_depression_scale", value: af32_load(&self.stp_depression_scale) as f64, default: STP_DEPRESSION_SCALE as f64, min: 0.0001, max: 0.01, step: 0.0005, category: "E/I Balance", description: "Vesicle depletion rate (Tsodyks-Markram). Higher = faster synaptic depression.", kind: "f32", derived: false },
             ParamMeta { name: "wta_inhibition", value: af32_load(&self.wta_inhibition) as f64, default: WTA_INHIBITION as f64, min: 0.0, max: 0.5, step: 0.01, category: "E/I Balance", description: "Columnar lateral inhibition per competitor (basket cell model).", kind: "f32", derived: false },
             ParamMeta { name: "wta_max_targets", value: self.wta_max_targets.load(Ordering::Relaxed) as f64, default: WTA_MAX_TARGETS as f64, min: 0.0, max: 32.0, step: 1.0, category: "E/I Balance", description: "Max neurons suppressed per spike via WTA.", kind: "usize", derived: false },
+            ParamMeta { name: "wta_floor_k", value: self.wta_floor_k.load(Ordering::Relaxed) as f64, default: WTA_FLOOR_K as f64, min: 0.0, max: 32.0, step: 1.0, category: "E/I Balance", description: "T1.3 k-WTA activity floor: minimum eviction-viable (soma >= active_epsilon) members per column that lateral inhibition may not suppress below in one tick. Total silence is unreachable for k >= 1; 0 disables the floor. A bound on the operator, not a target.", kind: "usize", derived: false },
 
             // ── Neuromodulation ──────────────────────────────────────
             ParamMeta { name: "ne_decay", value: af32_load(&self.ne_decay) as f64, default: NE_DECAY as f64, min: 0.80, max: 1.0, step: 0.005, category: "Neuromodulation", description: "NE per-tick retention. Concentration decays toward LC tonic rate.", kind: "f32", derived: false },
@@ -484,7 +496,7 @@ impl BrainConfig {
         neurogenesis_cofire_frac,
         sleep_pressure_threshold, sleep_pressure_per_ltp, sleep_arena_frac,
         target_firing_rate, noise_fraction, input_ratio,
-        ltp_ltd_ratio, target_mean_weight, recurrence_drive_cap_frac, base_half_life,
+        ltp_ltd_ratio, target_mean_weight, recurrence_drive_cap_frac, input_norm_frac, base_half_life,
         reverb_fraction, neurogenesis_sigma,
         abstraction_w_ratio, abstraction_d_ratio,
     );
@@ -498,6 +510,7 @@ impl BrainConfig {
         ltp_fired_cap, ltp_sample_cap,
         global_samples,
         neurogenesis_min_cofire,
+        wta_floor_k,
     );
 }
 

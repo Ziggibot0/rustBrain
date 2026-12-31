@@ -1148,6 +1148,191 @@ mod tests {
             w_a, w_b);
     }
 
+    // ── T1.3: structural inaccessibility (k-WTA floor, input normalization,
+    // multiplicative LTD). Design doc: RECON/T1_3_kwta_design.md §5.
+
+    /// T1.3 WTA bench: 12 nodes, all in cortical column 0. Nodes 0-3 are
+    /// forced to fire (soma = 1.0, tracked); nodes 4-11 are dormant viable
+    /// members (soma = 0.1 — above active_epsilon, below threshold, and NOT
+    /// tracked, so Phase 1 never touches them). Strong lateral inhibition;
+    /// noise/spontaneous off. Returns (viable survivors, wta_suppressions)
+    /// after one tick. Counts are order-independent: the WTA random start
+    /// affects WHICH members survive, never HOW MANY when the budget binds.
+    fn wta_floor_case(k: usize) -> (usize, usize) {
+        let cfg = CFG.get_or_init(BrainConfig::new);
+        cfg.reset_all();
+        use std::sync::atomic::Ordering;
+        cfg.noise_amp.store(0.0_f32.to_bits(), Ordering::SeqCst);
+        cfg.spontaneous_rate.store(0.0_f32.to_bits(), Ordering::SeqCst);
+        cfg.wta_inhibition.store(0.5_f32.to_bits(), Ordering::SeqCst); // strong WTA
+        cfg.mean_ec.store(1.0_f32.to_bits(), Ordering::SeqCst);
+        cfg.wta_floor_k.store(k, Ordering::SeqCst);
+
+        let mut nodes = build_nodes(0, 0, 12);
+        for i in 4..12 {
+            nodes[i].soma = 0.1; // dormant viable members
+        }
+
+        let edge_path = std::env::temp_dir()
+            .join(format!("rustbrain_t13_wta_{}_{}.bin", k, std::process::id()));
+        let _ = std::fs::remove_file(&edge_path);
+        let mut edges = EdgeArena::open(edge_path.to_str().unwrap()).unwrap();
+        let node_ptr = nodes.as_mut_ptr();
+        unsafe {
+            for i in 0..12 {
+                let off = edges.alloc(EDGE_INITIAL_CAP);
+                let n = &mut *node_ptr.add(i);
+                n.edge_offset = off;
+                n.edge_cap = EDGE_INITIAL_CAP;
+                n.edge_count = 0;
+            }
+            for i in 0..4 {
+                (*node_ptr.add(i)).soma = 1.0; // fires on tick 1
+            }
+        }
+
+        let mut region_index = vec![Vec::new(); REGION_COUNT];
+        region_index[0] = (0..12).collect();
+        let mut active: HashSet<usize> = (0..4).collect();
+        let mut neuro = Neuromodulators::new();
+        let mut buf_remove = Vec::new();
+        let mut buf_fired = Vec::new();
+        let mut buf_wake = Vec::new();
+        let mut stats = TickStats::default();
+        let edge_ptr = edges.ptr();
+        unsafe {
+            tick(node_ptr, 12, edge_ptr, &mut edges, &mut active, 1,
+                 &mut neuro, &region_index, &mut buf_remove, &mut buf_fired,
+                 &mut buf_wake, &mut stats);
+        }
+
+        let eps = cfg.active_epsilon();
+        let survivors = (0..12).filter(|&i| nodes[i].soma >= eps).count();
+        let suppressions = stats.wta_suppressions;
+        let _ = std::fs::remove_file(&edge_path);
+        (survivors, suppressions)
+    }
+
+    /// Design doc §5 test 1: the k-WTA floor caps per-column suppression —
+    /// at least k viable members survive every tick, no matter how strong
+    /// the lateral inhibition. active_count ∈ [k, N].
+    #[test]
+    fn wta_floor_caps_column_suppression_at_k() {
+        let _guard = test_guard();
+        let k = 2;
+        let (survivors, suppressions) = wta_floor_case(k);
+
+        assert!(survivors >= k,
+            "floor violated: only {} viable survivors for k = {}", survivors, k);
+        assert!(survivors <= 12,
+            "survivor count cannot exceed column size (got {})", survivors);
+        assert_eq!(survivors, k,
+            "strong WTA must exhaust the budget down to exactly k survivors");
+        assert_eq!(suppressions, 8 - k,
+            "exactly viable − k = {} suppressions must land (got {})",
+            8 - k, suppressions);
+    }
+
+    /// Design doc §5 test 2: total silence is a structurally unreachable
+    /// failure class. Same scenario, both knob settings: k = 0 reproduces
+    /// legacy unbounded suppression (the floor is opt-in, not a behavior
+    /// change), k = 2 leaves exactly k viable members standing.
+    #[test]
+    fn wta_floor_makes_silence_unreachable() {
+        let _guard = test_guard();
+
+        let (survivors_legacy, suppressions_legacy) = wta_floor_case(0);
+        assert_eq!(survivors_legacy, 0,
+            "k = 0 must preserve legacy behavior: whole column suppressible");
+        assert_eq!(suppressions_legacy, 8,
+            "legacy suppression count must be complete (got {})", suppressions_legacy);
+
+        let (survivors_floor, _suppressions_floor) = wta_floor_case(2);
+        assert_eq!(survivors_floor, 2,
+            "k = 2 must leave exactly 2 viable members — silence unreachable");
+    }
+
+    /// Design doc §5 test 3: divisive input-current normalization compresses
+    /// fan-in growth — the first source passes at full drive, later
+    /// converging sources are divided by the running total, so the sum grows
+    /// sublinearly (~sqrt) in fan-in. The unbounded-avalanche class is
+    /// structurally unreachable. Pure-function test; run-level boundedness
+    /// is carried by the T1.1 burst test (upper bounds, unaffected).
+    #[test]
+    fn input_norm_saturates_convergent_drive() {
+        let n = 1.0_f32; // unit norm gain → clean arithmetic
+
+        // First source (received = 0) passes at full drive.
+        assert_eq!(normalized_input_drive(0.75, 0.0, n), 0.75);
+        // Inhibitory drive bypasses normalization (E/I balance untouched).
+        assert_eq!(normalized_input_drive(-0.5, 5.0, 1.0), -0.5);
+        // Zero gain bypasses (knob off → legacy behavior).
+        assert_eq!(normalized_input_drive(0.75, 0.0, 0.0), 0.75);
+
+        // Saturation: large accumulated input crushes the marginal drive.
+        let crushed = normalized_input_drive(0.75, 100.0, 0.125);
+        assert!(crushed < 0.01,
+            "marginal drive must saturate under large received (got {})", crushed);
+
+        // 5 convergent sources, N = 1: each additional source adds strictly
+        // less than the last, and the total stays far below the linear sum.
+        let m = 0.75_f32;
+        let mut received = 0.0_f32;
+        let mut total = 0.0_f32;
+        let mut prev = f32::INFINITY;
+        for _ in 0..5 {
+            let add = normalized_input_drive(m, received, n);
+            assert!(add < prev,
+                "each convergent source must add strictly less than the last");
+            prev = add;
+            received += add;
+            total += add;
+        }
+        assert!(total > m, "normalization must not block the first source");
+        assert!(total < 5.0 * m,
+            "fan-in must grow sublinearly: total {} vs linear {}", total, 5.0 * m);
+    }
+
+    /// Design doc §5 test 4: multiplicative (weight-dependent) LTD cannot
+    /// drive a positive edge negative — Δw = −c·w with c = clamp(D/cap, 0, 1)
+    /// decays positive edges toward 0⁺, sign-preserving through
+    /// saturate_weight. The negative-mean-weight collapse class is
+    /// structurally unreachable.
+    ///
+    /// Setup: 2 nodes, one positive edge, anti-causal spike pair (post fires
+    /// one tick before pre). ltd_rate is raised directly on the atomic
+    /// (equilibrium_update — the only recomputation path — is not called),
+    /// so one event carries an additive magnitude that WOULD drive the old
+    /// additive rule negative (0.12 − ~0.48 < 0); the multiplicative rule
+    /// must land at w ≈ 0.12 × (1 − c) > 0. The test discriminates the two.
+    #[test]
+    fn multiplicative_ltd_cannot_drive_weight_negative() {
+        let _guard = test_guard();
+        let mut bench = T12Bench::new("ltd_mult");
+        use std::sync::atomic::Ordering;
+        cfg().ltd_rate.store(0.5_f32.to_bits(), Ordering::SeqCst);
+
+        let w0 = cfg().initial_weight();
+        bench.wire(6, 7, w0);
+
+        let mut neuro = Neuromodulators::new();
+        // t=1: POST (7) fires first — anti-causal setup.
+        bench.force(7);
+        bench.run_tick(1, &mut neuro);
+        // t=2: PRE (6) fires one tick later — anti-causal pair inside the
+        // STDP window → LTD on edge 6→7.
+        bench.force(6);
+        bench.run_tick(2, &mut neuro);
+
+        let w1 = bench.weight(6, 7);
+        assert!(bench.stats.ltd_events >= 1,
+            "anti-causal pair inside the STDP window must fire LTD");
+        assert!(w1 > 0.0,
+            "multiplicative LTD must never cross zero (w0={} w1={})", w0, w1);
+        assert!(w1 < w0,
+            "LTD must still weaken the edge (w0={} w1={})", w0, w1);
+    }
+
 }
 
 // ── Abstraction neurogenesis ─────────────────────────────────────────
@@ -1238,6 +1423,22 @@ pub(crate) fn capped_recurrent_drive(w: f32, received: f32, adapted_threshold: f
     }
     let room = cap_frac * adapted_threshold - received;
     w.min(room.max(0.0))
+}
+
+/// T1.3: divisive input-current normalization. `applied` is the post-T1.1-cap
+/// marginal drive, `received` the target's accumulated normalized drive this
+/// tick, `norm_gain` N = input_norm_frac × target's adaptive threshold.
+/// Factor N/(N + received): the first source (received = 0) passes at full
+/// drive; later converging sources are divided by the running total, so
+/// fan-in grows sublinearly (~sqrt) — the unbounded-avalanche class is
+/// structurally unreachable. Composes with the T1.1 hard budget (both
+/// bounds apply). Inhibitory drive and zero gain bypass unchanged.
+#[inline]
+pub(crate) fn normalized_input_drive(applied: f32, received: f32, norm_gain: f32) -> f32 {
+    if applied <= 0.0 || norm_gain <= 0.0 {
+        return applied;
+    }
+    applied * norm_gain / (norm_gain + received.max(0.0))
 }
 
 #[inline]
@@ -1581,8 +1782,17 @@ pub(crate) unsafe fn tick(
                     w, received, t_adapted, cfg().recurrence_drive_cap_frac(),
                 );
                 if applied < w { stats.drive_capped_events += 1; }
-                *tick_drive.entry(ti).or_insert(0.0) += applied;
-                w = applied;
+                // T1.3: input-current normalization — divisive saturation by
+                // the target's accumulated input (design doc §2). The T1.1
+                // hard budget bounds single-tick drive; this compresses its
+                // growth in fan-in (~sqrt), so unbounded avalanche is
+                // unreachable. First source (received = 0) passes at full
+                // capped drive; later convergent sources are attenuated.
+                let norm_gain = cfg().input_norm_frac() * t_adapted;
+                let normalized = normalized_input_drive(applied, received, norm_gain);
+                if normalized < applied { stats.input_norm_events += 1; }
+                *tick_drive.entry(ti).or_insert(0.0) += normalized;
+                w = normalized;
             }
 
             stats.propagation_events += 1;
@@ -1623,10 +1833,20 @@ pub(crate) unsafe fn tick(
                     // only mildly. During surprise, new causal patterns need
                     // encoding (LTP) more than anti-causal pruning (LTD).
                     // β-adrenergic effect on LTD is ~30% of LTP effect.
+                    // T1.3: multiplicative (weight-dependent) depression —
+                    // Δw = -c·w with c = clamp(D / weight_cap, 0, 1), D the
+                    // additive magnitude above. Change is bounded by the
+                    // current weight and sign-preserving: positive edges
+                    // decay toward 0⁺ without crossing zero (the April
+                    // negative-mean-weight collapse class is structurally
+                    // unreachable), negative edges heal toward 0⁻. At
+                    // |w| = weight_cap the depression equals the old
+                    // additive rate (Kempter/Gerstner/van Hemmen 1999-2001).
+                    let d_ltd = cfg().ltd_rate() * temporal_decay * (1.0 + neuro.norepinephrine * 0.3);
+                    let c_ltd = (d_ltd / cfg().weight_cap()).clamp(0.0, 1.0);
                     (*edge_ptr.add(off + ei)).weight =
                         saturate_weight(
-                            (*edge_ptr.add(off + ei)).weight
-                            - cfg().ltd_rate() * temporal_decay * (1.0 + neuro.norepinephrine * 0.3),
+                            (*edge_ptr.add(off + ei)).weight * (1.0 - c_ltd),
                             cfg().weight_cap(),
                         );
                     stats.ltd_events += 1;
@@ -1657,6 +1877,18 @@ pub(crate) unsafe fn tick(
     // mechanism, not the targets of WTA).
     let wta_str = cfg().wta_inhibition();
     if wta_str > 0.0 {
+        // T1.3: k-WTA activity floor (design doc §1). Lateral inhibition
+        // carries a per-column suppression budget: at most (viable − k)
+        // eviction-viable members (soma >= active_epsilon) of a column may
+        // be knocked out of the viable population per tick, k = wta_floor_k.
+        // The budget is shared across the column's firing neurons this tick
+        // and initialized lazily on first touch. k = 0 → budget = viable
+        // (legacy unbounded suppression). At least k viable members per
+        // column always survive → total silence is structurally
+        // unreachable. A bound on the operator, not a setpoint.
+        let wta_floor_k = cfg().wta_floor_k();
+        let wta_eps = cfg().active_epsilon();
+        let mut wta_budget: HashMap<usize, i64> = HashMap::new();
         for (&fi, &spike_soma) in buf_fired.iter().zip(fired_drive.iter()) {
             if fi >= node_count { continue; }
             let fnode = &*node_ptr.add(fi);
@@ -1664,6 +1896,17 @@ pub(crate) unsafe fn tick(
             let col = fnode.region as usize % REGION_COUNT;
             let column = &region_index[col];
             if column.is_empty() { continue; }
+            if !wta_budget.contains_key(&col) {
+                let mut viable = 0i64;
+                for &ci in column.iter() {
+                    if ci < node_count {
+                        let cn = &*node_ptr.add(ci);
+                        if cn.soma >= wta_eps { viable += 1; }
+                    }
+                }
+                wta_budget.insert(col, (viable - wta_floor_k as i64).max(0));
+            }
+            if wta_budget[&col] <= 0 { continue; }       // floor reached: column done for this tick
             let drive_ratio = wta_drive_ratio(spike_soma, cfg().threshold_floor());
             let local_wta = wta_str * drive_ratio;
             let local_cap = ((column.len() as f32) * cfg().inhibitory_ratio()).ceil() as usize;
@@ -1681,10 +1924,18 @@ pub(crate) unsafe fn tick(
                 let cn = &mut *node_ptr.add(ci);
                 if cn.sign < 0 { continue; }              // don't suppress interneurons
                 if cn.soma <= 0.0 { continue; }           // only active competitors
+                let pre_viable = cn.soma >= wta_eps;
                 cn.soma = (cn.soma - local_wta).max(E_K);
                 suppressed += 1;
                 stats.wta_suppressions += 1;
+                // Charge the floor only when a viable member is knocked out
+                // of the viable population; doomed members (0 < soma < eps)
+                // can be pushed further without affecting the floor count.
+                if pre_viable && cn.soma < wta_eps {
+                    if let Some(b) = wta_budget.get_mut(&col) { *b -= 1; }
+                }
                 if suppressed >= local_cap { break; }
+                if wta_budget.get(&col).copied().unwrap_or(0) <= 0 { break; }
             }
         }
     }
