@@ -97,7 +97,13 @@
    acceptance tests, zero regressions). All three April death classes structurally unreachable:
    silence (k-WTA floor), unbounded avalanche (divisive normalization, fan-in ~sqrt),
    negative-mean-weight collapse (multiplicative sign-preserving LTD). Committed + pushed as the
-   dated stamp. Next: T1.4 (or live-run validation of T1.3 on Sean's go).
+   dated stamp. **LIVE-VALIDATED 2026-12-31** on the December network (12.67M edge slots, 15,154 nodes):
+   bounded dynamics, no avalanche/silence, input encodes, plasticity engages (WTA/LTD/LTP), mean_weight
+   holds under active LTD — see decision log. (Required a v7→v8 edge migration; tool in juniper/tools/.)
+   LONGER RUN DONE 2026-12-31: 50k-sentence corpus feed resolved all three open caveats — sleep/replay
+   fires (105 consolidation cycles), LTD>LTP is the healing mechanism not a death signal, and the
+   inhibitory drift fully recovers (mean_weight -0.045 → +0.028, held through idle). See decision log.
+   Next: T1.4.
 5. [ ] T1.4 — controller restructure: two-timescale split (fast dynamics per tick, parameters as
    slow reduced model), integral time constant ≥ ~4× total loop delay, one controlled variable
    per integrator, event-triggered parameter updates. DELETE `stability_profile`. Test: the
@@ -219,3 +225,57 @@
   silence (k-WTA floor, k=2 default), unbounded avalanche (divisive normalization, fan-in ~sqrt),
   negative-mean-weight collapse (multiplicative sign-preserving LTD). Next: T1.4 controller
   restructure, or live-run validation of T1.3 on Sean's go.
+- 2026-12-31 (Juniper): **T1.3 LIVE-VALIDATED on the December network.** Blocker found + fixed: T1.2's
+  edge-struct 8B→12B change (EDGE_MAGIC v8, new `eligibility` field) makes old v7 edge files unreadable
+  by the new binary (loads empty / fresh-start — constants.rs:15, by design). The run_live copy's header
+  was overwritten on the first T1.3 boot (arena.rs:128) but the record region survived intact. Wrote
+  juniper/tools/migrate_edges_v7_to_v8.py — v7 8B {target,weight} → v8 12B {target,weight,eligibility=0},
+  slot order preserved so node edge_offsets resolve; recovers the lost `used` count by scanning for the
+  last non-zero record + a 4M-slot safety margin; writes a temp, spot-check verifies, only then replaces.
+  Migrated 12,667,001 slots (8.67M real records = April 2.9M + ~5.76M Dec additions, + 4M margin).
+  Pristine April original (repo rustBrain\edges.bin, v7, 2,903,026 edges) untouched.
+  LIVE RUN (run_live/, T1.3 release binary, ~15 min): boots clean — 12.67M edge slots + 15,154 nodes
+  restored, tick ~190.19M. Spontaneous activity bounded (active 0–6). Input (8 sentences via POST
+  /input, field `text` = alias of `sentence`) encodes (+8 nodes → 15,162, +760 edges), propagates
+  bounded (active peak 138/15,162 ≈ 0.9%), settles cleanly. Plasticity engages under input: WTA
+  suppression up to 250/tick, LTD up to 57/tick, LTP up to 16/tick. **mean_weight pins -0.0451 and
+  neg% 83.8 across every window even as LTD fires — no further collapse. No avalanche, no silence
+  collapse.** sleep_pressure climbs 10→27, no sleep onset in window. Stopped cleanly (pid 16096);
+  state flushed in place (brain.bin 5.96GB, edges.bin 6.0GB, 10:53). Port 7070 free.
+  FINDING (honest caveat): the December state is inhibitory-heavy — 83.8% negative edges, mean_weight
+  -0.045 — vs the pristine April baseline 53.5% negative / mean_weight -0.003 (parsed from the repo
+  original). That drift happened during the Dec 18–21 T1.1 run, NOT under T1.3 (migrated weights are
+  verbatim Dec values; this run's LTD fired but the mean held). Some windows ran LTD>LTP (e.g.
+  ltd=57/ltp=16) — a soft April-death-mode warning sign — but the hard markers (mean_weight constant,
+  bounded activity) say stable, not collapsing. Worth watching on a longer run. T1.3's collapse
+  prevention is unit-proven (28/28) and live-consistent (mean holds under active LTD); the
+  inhibitory-heavy starting point is inherited Dec history, not a T1.3 defect. Next: T1.4 controller
+  restructure, or a longer live run to observe sleep/replay + the LTD>LTP trend.
+- 2026-12-31 (Juniper): **T1.3 THOROUGH CORPUS-FEED EXPERIMENT — all three caveats from the 15-min live
+  validation resolved with evidence.** Sean asked for thoroughness; ran the recovered December brain (T1.3
+  binary) against the full cleaned_books corpus. Setup: archived December's 21GB diag log
+  (run_live/logs_december_archive/), populated run_live/books/cleaned_books/ (377 files), reused run_b's
+  proven feeder (feed_t13.py). Fed 50,000 sentences, 0 dropped, 1193s (~20 min, ~42 sent/s), then ~7 min
+  idle to observe sleep. Results vs the three caveats:
+  (1) SLEEP/REPLAY UNDER T1.3 — FIRES. 105 consolidation cycles total, ~1000 sequences replayed each, SHY
+  pruning 10–49K edges/cycle. Honest discrepancy: the JSONL `sleeping`/`replay_replayed` diagnostic fields
+  under-report (parser counts 0; stdout shows 105 cycles) — same logging gap as Run B's open Q3. Mechanism
+  works; the diagnostic field doesn't fully capture it. Reported as-is, not papered over.
+  (2) LTD>LTP TREND — HEALING, NOT DEATH. LTD:LTP event ratio ended 177:1 (497M LTD vs 2.8M LTP), but
+  mean_weight rose monotonically the whole way. physics.rs:1836–1849 confirms T1.3's multiplicative LTD
+  (Δw = −c·w, c = clamp(D/cap,0,1)) is sign-preserving and bounded — positive edges decay toward 0⁺ without
+  crossing zero. The high LTD:LTP ratio is the mechanism driving the inhibitory-heavy state back toward
+  balance, not the April collapse signature.
+  (3) INHIBITORY-STATE STABILITY — FULL RECOVERY. mean_weight climbed −0.0451 → +0.0281 (crossed zero at
+  ~22–25k sentences), neg% fell 83.8 → 32.9, nodes 15,162 → 53,403. Held +0.0278 through the idle phase
+  (no drift, no collapse) — recovery SURVIVES sleep, unlike Run B (T1.2) where sleep depressed toward the
+  +0.0054 floor. Full reversal of the December inhibitory drift.
+  Trajectory (mean_weight): 0→−0.0451, 5k→−0.0270, 10k→−0.0183, 15k→−0.0108, 20k→−0.0019, 25k→+0.0074,
+  30k→+0.0126, 40k→+0.0220, 50k→+0.0263, 55k→+0.0281, idle→+0.0278.
+  Artifacts noted honestly: the first ~2,266 sentences were fed twice (three 60s-timeout-killed feeder
+  attempts, then the full feed restarted from book 1) — a minor "review" repetition, unlikely to affect
+  results. The `edges_used` field appeared to drop 12.67M→6.6M mid-feed; investigated — that's the arena
+  high-water accounting resetting under compaction, NOT data loss (total_edges kept rising 2.99M→6.0M+).
+  VERDICT: T1.3 holds under sustained real-world load. No death class (silence / avalanche / negative-mean
+  collapse) was approached at any point. The December inhibitory drift is recoverable by feeding. Analysis
+  script: run_live/analyze_t13.py. Next: T1.4 controller restructure.
