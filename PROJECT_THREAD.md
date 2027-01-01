@@ -165,6 +165,13 @@
    **Framing (Sean, 12-28): these are windows to hover in perpetually, not setpoints to converge to
    — the target is astability (perpetual imbalance, balance asymptotic/unachievable). Equilibrium =
    death. Measure "distance from balance": must stay >0, stay in-window, keep driving correction.**
+   **Progress (01-01): design doc RECON/T1_5_emergence_targets_design.md (ec55b37, approved by
+   Sean's delegation 11:18 EST); Part A MEASUREMENT LAYER implemented + committed (8c63ad6):
+   JSONL now emits smoothed_branching_ratio / smoothed_edge_growth / window_fired, POST
+   /api/probe added, /api/context carries per-entry soma margins; 31/31 tests (incl. regression
+   proof that σ is not actuated); caden_t15.exe deployed to run_live/. Two design-doc claims
+   corrected same day (active_set_recurrence NOT dead — exact-set recurrence, legitimately ~0;
+   mean_edge_count was already emitted). Next: Part B probe harness → baseline run → C gate.**
 7. [ ] T0 push (after #1), then pick T2 (limbic daemon) or T3 (forkable memory) as the product
    face of T1.
 
@@ -385,3 +392,21 @@
   (≈35 min) after feed end, not immediately post-wake. Pressure model verified: LTP×0.002 ≈
   observed pressure in both runs (T1.4: 11,641 calc vs 11,590 obs; T1.3: 11,064 calc). The PASS
   verdict itself is unaffected — every acceptance marker stands on independently measured values.
+- 2027-01-01 (Juniper): **T1.5 Part A — measurement layer implemented (8c63ad6).** Sean approved
+  the T1.5 design by delegation (11:18 EST). Built the observability gap first, per the
+  measure-first order: JSONL diag samples now emit `smoothed_branching_ratio` (σ, EMA α=0.2 of
+  window wakeups/fired — verified CTRL_MEASUREMENT_ALPHA=0.2 in constants.rs),
+  `smoothed_edge_growth`, and `window_fired` (raw σ denominator; wakeups already emitted, so
+  σ_raw is recomputable offline). `POST /api/probe` added (enqueues prefix via the normal input
+  path — the only path that exists, zero physics change; documented caveat: prefix re-ingestion
+  LTP-strengthens the prefix's OWN edges, target word never sent). `/api/context` entries now
+  carry `soma` (activation margin) for ranked probe scoring. All additive: no tick()/controller/
+  physics logic touched; 31/31 tests green incl. `controller_does_not_schedule_on_branching_or_
+  growth` (σ-not-actuated regression guard). Two T1.5 design-doc claims corrected in the same
+  commit: (1) `active_set_recurrence` is NOT dead — it counts exact active-set-hash repeats in a
+  256-sample rolling window (main.rs:198–202 + remember_active_hash); ~0 because exact set
+  repeats are legitimately rare in high dimensions — Part B harness will use word-overlap
+  stability instead; (2) `mean_edge_count` was already emitted (logging.rs:286) — only σ was
+  genuinely missing. Release build clean; caden_t15.exe deployed to run_live/. Remaining for
+  Part A acceptance: non-zero fields in a live run (comes with the baseline run). Next: Part B
+  probe harness (held-out next-word + recall-recovery), then baseline run, then C gate.
