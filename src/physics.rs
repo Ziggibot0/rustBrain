@@ -8,71 +8,147 @@ use crate::constants::*;
 use crate::types::*;
 use crate::util::*;
 
-#[derive(Clone, Copy)]
-struct StabilityProfile {
-    threshold_push: f32,
-    threshold_relief: f32,
-    recurrent_scale: f32,
-    exploratory_scale: f32,
-    plasticity_brake: f32,
-    ltd_boost: f32,
-    reverb_scale: f32,
-    sampling_scale: f32,
-}
+// ══════════════════════════════════════════════════════════════════════
+// T1.4 TWO-TIMESCALE CONTROLLER (RECON/T1_4_two_timescale_design.md)
+// ══════════════════════════════════════════════════════════════════════
+//
+// The fast layer (per tick) is structurally bounded: T1.1 drive cap, T1.2
+// three-factor plasticity, T1.3 WTA floor + input normalization +
+// multiplicative LTD. This slow layer carries the homeostatic loops: two
+// event-driven integrators, one per controlled variable, with actuator
+// separation — branching, growth, and mean edge count are measured but
+// never drive actuators (T1.5 may target them).
+//
+// Both integrators are event-driven with dwell (actuate only when the
+// error leaves the band, never more often than T_min), carry a soft
+// (saturating) setpoint error, and clamp against windup. The recovery
+// lift is a one-way underfire accumulator (EMA of deficit) — NOT
+// derived from the rate integrator: T1.4 tests caught that the
+// low-bound anti-windup bleeds the control integral toward zero,
+// erasing the lift exactly when the floor is pinned and the network is
+// starved. The accumulator has its own time constant and is immune to
+// actuator clamps. April's rule preserved: braking never inflates
+// noise or input above the seed.
 
+/// Soft setpoint error (saturating, findings_stabilization Q5): bounded
+/// step for the P term, so a burst error can never slam the floor.
 #[inline]
-fn stability_profile(
-    branch_pressure: f32,
-    growth_pressure: f32,
-    structural_pressure: f32,
-    underfire_relief: f32,
-) -> StabilityProfile {
-    let load = (
-        branch_pressure.max(0.0)
-        + growth_pressure.max(0.0)
-        + structural_pressure.max(0.0)
-    ).max(0.0);
-    // Keep recovery in the same currency as load instead of adding separate
-    // special-case pushes for threshold, noise, and input. Underfiring simply
-    // offsets a portion of the current recurrent load, and all controller
-    // outputs derive from that one adjusted balance signal.
-    let recovery_pressure = (-branch_pressure).max(0.0)
-        + underfire_relief.clamp(0.0, 1.0) * load;
-    let effective_load = (load - recovery_pressure).max(0.0);
-    let load_scale = 1.0 / (1.0 + effective_load);
-    let relief_scale = 1.0 - 1.0 / (1.0 + recovery_pressure);
+pub(crate) fn soft_rate_error(rate_est: f32, target: f32) -> f32 {
+    0.1 * ((rate_est - target) / 0.1).tanh()
+}
 
-    let recurrent_floor = 0.40 + 0.15 * load_scale;
-    let recurrent_scale = (recurrent_floor
-        + (1.20 - recurrent_floor) * load_scale
-        + relief_scale * 0.08)
-        .clamp(recurrent_floor, 1.15);
-    let exploratory_scale = (0.70
-        + 0.35 * load_scale
-        + relief_scale * 0.20)
-        .clamp(0.70, 1.25);
-
-    StabilityProfile {
-        threshold_push: (1.0 - load_scale) * 0.16,
-        threshold_relief: (relief_scale * 0.04).clamp(0.0, 0.08),
-        recurrent_scale,
-        exploratory_scale,
-        plasticity_brake: (recurrent_scale * load_scale).clamp(0.2, 1.2),
-        ltd_boost: (1.0 / load_scale.sqrt().max(1e-3)).clamp(1.0, 1.8),
-        reverb_scale: (recurrent_scale * load_scale).clamp(0.2, 1.0),
-        sampling_scale: load_scale,
+/// T1.4 rate loop step — pure function so tests drive the real code path.
+/// Handles: leaky integral (event-spacing invariant), asymmetric P
+/// (slow push / fast relief), per-event step cap, anti-windup clamp,
+/// sleep bleed + seed relaxation. Returns the threshold_floor delta to
+/// apply; the caller stores floor + delta and updates last_update_tick.
+#[inline]
+pub(crate) fn rate_loop_step(
+    lp: &mut RateLoop,
+    rate_est: f32,
+    target: f32,
+    dt_ticks: u32,
+    old_floor: f32,
+    is_sleeping: bool,
+    kp_up: f32,
+    kp_down: f32,
+) -> f32 {
+    if is_sleeping {
+        // NREM: homeostasis suppressed — bleed the integral toward zero
+        // and relax the floor toward the biological seed (April's
+        // validated sleep behavior, kept).
+        lp.integral *= CTRL_SLEEP_INTEGRAL_BLEED;
+        return (THRESHOLD_FLOOR - old_floor) * CTRL_SLEEP_FLOOR_DRIFT;
     }
+    let dt = (dt_ticks as f32).min(CTRL_DT_MAX);
+    let e = soft_rate_error(rate_est, target);
+    // April's asymmetry kept: slow push up, fast relief down. Both
+    // directions share Ti, the step cap, and the trigger band — the
+    // asymmetry only shapes transient approach speed (design §3.3).
+    let kp = if e < 0.0 { kp_down } else { kp_up };
+    // Leaky integrator: I ← e^{−dt/Ti}·I + e·dt/Ti. Event-spacing
+    // invariant: I → e for any event spacing ≪ Ti (April's ×10·e
+    // accumulating integral is gone).
+    let i_decayed = lp.integral * (-dt / CTRL_LOOP_TI).exp();
+    let i_new = i_decayed + e * dt / CTRL_LOOP_TI;
+    // Per-event step cap (δ_max): even a saturated error moves the
+    // actuator at most CTRL_STEP_MAX per event.
+    let step = (kp * e + i_new).clamp(-CTRL_STEP_MAX, CTRL_STEP_MAX);
+    // Anti-windup (Åström integrator clamping): when the floor is pinned
+    // against the step direction, that event decays the integral instead
+    // of accumulating it — release is immediate, no unwinding delay.
+    let pinned = (old_floor <= 0.011 && step < 0.0) || (old_floor >= 0.999 && step > 0.0);
+    lp.integral = if pinned { i_decayed } else { i_new };
+    lp.integral = lp.integral.clamp(-CTRL_RATE_INTEGRATOR_CLAMP, CTRL_RATE_INTEGRATOR_CLAMP);
+    step
+}
+
+/// T1.4 weight loop step — pure function. April's ratio+magnitude pair
+/// (two error terms on one variable) collapsed into one scalar actuator:
+/// the plasticity scale. Returns the scale (clamped to the actuator
+/// bounds); the caller derives ltp = LTP_RATE·scale and
+/// ltd = ltp / ltp_ltd_ratio (fixed BCM-style ratio, not a control
+/// output). Symmetric gains, same integrator clamp on scale saturation.
+#[inline]
+pub(crate) fn weight_loop_step(
+    lp: &mut WeightLoop,
+    weight_est: f32,
+    target_w: f32,
+    dt_ticks: u32,
+) -> f32 {
+    let dt = (dt_ticks as f32).min(CTRL_DT_MAX);
+    // Relative weight error, bounded to ±1 (soft by construction).
+    let e_w = ((weight_est - target_w) / target_w).clamp(-1.0, 1.0);
+    let i_decayed = lp.integral * (-dt / CTRL_LOOP_TI).exp();
+    let i_new = i_decayed + e_w * dt / CTRL_LOOP_TI;
+    let raw = 1.0 - CTRL_WEIGHT_KP * e_w - i_new;
+    // Anti-windup on scale saturation: when the scale is pinned against
+    // its bound, that event decays the integral instead of winding up.
+    let pinned = (raw >= CTRL_PLASTICITY_MAX && i_new < i_decayed)
+        || (raw <= CTRL_PLASTICITY_MIN && i_new > i_decayed);
+    lp.integral = if pinned { i_decayed } else { i_new };
+    lp.integral = lp.integral.clamp(-CTRL_WEIGHT_INTEGRATOR_CLAMP, CTRL_WEIGHT_INTEGRATOR_CLAMP);
+    (1.0 - CTRL_WEIGHT_KP * e_w - lp.integral).clamp(CTRL_PLASTICITY_MIN, CTRL_PLASTICITY_MAX)
+}
+
+/// Event trigger (Tabuada 2007): actuate only when the error leaves the
+/// band AND the dwell (T_min) since the last event has elapsed —
+/// anti-chatter / Zeno guard. Inside the band the actuator freezes: the
+/// system hovers in a window, it does not converge to a fixed point
+/// (astability framing — the deadzone IS the hover window).
+#[inline]
+pub(crate) fn ctrl_trigger_fires(error: f32, band: f32, tick: u32, last_update: u32) -> bool {
+    error.abs() > band && tick.saturating_sub(last_update) >= CTRL_MIN_EVENT_INTERVAL
+}
+
+/// Recovery lift: the rate loop's one-way underfire accumulator
+/// (RateLoop.recovery), an EMA of the deficit clamp((target − rate)/
+/// target, 0, 1). Sustained underfiring → deficit → 1 → lift → 1 only
+/// asymptotically (astability: recovery approaches, never fully
+/// reaches, the seed gap — the network keeps searching). NOT a control
+/// loop: no setpoint, no actuator feedback — a derived tracking value
+/// like the window EMAs, updated every sample in equilibrium_update.
+#[inline]
+pub(crate) fn recovery_lift(recovery: f32) -> f32 {
+    recovery.clamp(0.0, 1.0)
 }
 // ══════════════════════════════════════════════════════════════════════
-// EQUILIBRIUM UPDATER — replaces hand-tuned heuristics with physics
+// EQUILIBRIUM UPDATER — T1.4 two-timescale controller
 // ══════════════════════════════════════════════════════════════════════
 //
-// Runs every ~100 ticks. Reads actual system state (firing rate, mean
-// weight, etc.) and computes derived parameters. The system seeks its
-// own operating point from a handful of true free parameters.
+// Runs every ~100 ticks (fixed sampling grid — keeps measurement delay
+// analyzable and sampling cost bounded). The fast layer (per tick) is
+// structurally bounded: T1.1 drive cap, T1.2 three-factor plasticity,
+// T1.3 WTA floor + input normalization + multiplicative LTD. The slow
+// layer is two event-driven loops with actuator separation:
 //
-// This is the "invisible hand" that replaces 12 band-aid constants with
-// physics-driven self-organization.
+//   RATE LOOP    firing rate → threshold_floor        (only homeostatic loop)
+//   WEIGHT LOOP  signed mean weight → plasticity scale (only plasticity loop)
+//
+// Branching ratio, edge growth, and mean edge count are MEASURED but
+// never actuate (T1.5 targets them). The stability_profile gain
+// scheduler is deleted: with the fast layer bounded, the slow loops are
+// structurally stable (oscillation test, design §5.5).
 
 /// Compute derived parameters from current system state.
 /// Writes directly into `cfg()` atomics so tick() picks them up immediately.
@@ -130,128 +206,114 @@ pub(crate) unsafe fn equilibrium_update(
         0.0
     };
 
-    // Exponential moving average — asymmetric α for firing rate.
-    // Upward spikes use α = 0.02 (~50-update window) so a single burst
-    // can't dominate the estimate. Downward drift uses α = 0.1 so
-    // silence is detected promptly and recovery kicks in.
-    let fr_alpha = if current_rate > eq.smoothed_firing_rate { 0.05 } else { 0.1 };
-    eq.smoothed_firing_rate += (current_rate - eq.smoothed_firing_rate) * fr_alpha;
-    let br_alpha = if current_branching > eq.smoothed_branching_ratio { 0.2 } else { 0.05 };
-    eq.smoothed_branching_ratio += (current_branching - eq.smoothed_branching_ratio) * br_alpha;
-    eq.smoothed_edge_growth += (current_edge_growth - eq.smoothed_edge_growth) * 0.1;
-    eq.smoothed_mean_weight += (current_mean_w - eq.smoothed_mean_weight) * 0.1;
-    eq.smoothed_signed_weight += (current_signed_w - eq.smoothed_signed_weight) * 0.1;
+    // ── Symmetric window estimates (α = 0.2 → τ ≈ 500 ticks) ─────────
+    // T1.4: April's asymmetric EMAs (fr 0.05/0.1, br 0.2/0.05 — τ ≈ 2,000
+    // ticks of measurement lag) replaced by symmetric windows. Speed
+    // moved from the integrator to the measurement: less phase lag, which
+    // is exactly the two-timescale fix (design §3.2).
+    let alpha = CTRL_MEASUREMENT_ALPHA;
+    eq.smoothed_firing_rate += (current_rate - eq.smoothed_firing_rate) * alpha;
+    eq.smoothed_branching_ratio += (current_branching - eq.smoothed_branching_ratio) * alpha;
+    eq.smoothed_edge_growth += (current_edge_growth - eq.smoothed_edge_growth) * alpha;
+    eq.smoothed_mean_weight += (current_mean_w - eq.smoothed_mean_weight) * alpha;
+    eq.smoothed_signed_weight += (current_signed_w - eq.smoothed_signed_weight) * alpha;
 
     let c = cfg();
 
-    // ── 1. Firing rate → threshold_floor (proportional controller) ───
-    // Homeostatic intrinsic plasticity (Turrigiano 2008): firing rate
-    // above target → raise threshold, below → lower it.
-    // Asymmetric gain: upward (0.02) is VERY slow so transient bursts don't
-    // slam threshold irrecoverably high; downward (0.4) is fast so a
-    // silent network recovers promptly (synaptic scaling asymmetry).
-    //
-    // No artificial density floor. Cascade protection comes from two
-    // local mechanisms already in the physics:
-    //   1. Energy conservation: spike budget is fixed at 3.0 regardless
-    //      of edge count, so denser neurons dilute energy per target
-    //      (3.0 / total_w). More edges = weaker per-synapse impact.
-    //   2. Per-neuron connectivity scaling in tick(): each neuron's
-    //      effective threshold scales as sqrt(edge_count / mean_ec),
-    //      so densely-connected neurons inherently resist bombardment.
-    // A global density floor is redundant with both and creates a trap
-    // where the controller can't lower threshold enough for recovery.
+    // ── Mean edge count: measured, never actuates ─────────────────────
+    // tick() reads mean_ec for per-neuron connectivity scaling; T1.5 may
+    // target it as a controlled variable. April's structural_pressure
+    // (a control input) is deleted.
     let mean_ec = if sampled > 0 { edge_count_total as f32 / sampled as f32 } else { 1.0 };
     af32_store(&c.mean_ec, mean_ec);
-    let rate_error = eq.smoothed_firing_rate - c.target_firing_rate();
-    let current_underfire_relief =
-        ((c.target_firing_rate() - current_rate) / c.target_firing_rate().max(0.01)).clamp(0.0, 1.0);
-    let branch_pressure = (eq.smoothed_branching_ratio.max(0.05) / TARGET_BRANCHING_RATIO).ln();
-    let growth_pressure = (eq.smoothed_edge_growth.max(0.001) / TARGET_EDGE_GROWTH_PER_SPIKE).ln().max(0.0);
-    let structural_pressure = (mean_ec.max(1.0) / MEAN_EC).ln().max(0.0);
-    let stability = stability_profile(
-        branch_pressure,
-        growth_pressure,
-        structural_pressure,
-        current_underfire_relief,
-    );
+
+    // ── Rate loop: firing rate → threshold_floor (only homeostatic loop) ──
+    // Event-driven (Tabuada 2007): actuate only when the error leaves the
+    // band, with a T_min dwell (anti-chatter / Zeno guard). April's
+    // fixed 100-tick actuation grid was a periodic sampler — a classic
+    // limit-cycle source in delay loops; event-driven actuation removes
+    // the periodic excitation. Inside the band the floor freezes: the
+    // system hovers in a window, it does not converge to a fixed point.
+    let target_rate = c.target_firing_rate();
+    let rate_error = eq.smoothed_firing_rate - target_rate;
     let old_floor = c.threshold_floor();
-    let gain = if rate_error > 0.0 { 0.02 } else { 0.25 };
-
-    // Leaky integral of firing-rate error (TNF-α / BDNF synaptic scaling).
-    // Real neurons accumulate slow molecular signals during sustained wake,
-    // not during NREM down states. Treat prolonged sleep or saturated bounds
-    // as anti-windup conditions: bleed the integral back toward zero instead
-    // of integrating silence as if wake homeostasis had failed.
-    let threshold_at_low_limit = old_floor <= 0.011;
-    let threshold_at_high_limit = old_floor >= 0.999;
-    let anti_windup = is_sleeping
-        || (threshold_at_low_limit && rate_error < 0.0)
-        || (threshold_at_high_limit && rate_error > 0.0);
-    if anti_windup {
-        let bleed = if is_sleeping {
-            0.8
-        } else {
-            0.95
-        };
-        eq.firing_rate_integral *= bleed;
-    } else {
-        // i_decay = 0.99 → half-life ~70 updates (~7000 ticks).
-        eq.firing_rate_integral = eq.firing_rate_integral * 0.99 + rate_error * 0.1;
+    let rate_dt = tick_n.saturating_sub(eq.rate_loop.last_update_tick);
+    // Sleep always actuates (integral bleed + seed relaxation); wake
+    // actuates on the band trigger.
+    if is_sleeping || ctrl_trigger_fires(rate_error, CTRL_RATE_BAND, tick_n, eq.rate_loop.last_update_tick) {
+        let delta = rate_loop_step(
+            &mut eq.rate_loop,
+            eq.smoothed_firing_rate,
+            target_rate,
+            rate_dt,
+            old_floor,
+            is_sleeping,
+            CTRL_KP_UP,
+            CTRL_KP_DOWN,
+        );
+        // Hard clamp, NOT soft_clamp (April's finding kept: the sigmoid
+        // soft_clamp's exponential tails create a bistable trap at the
+        // bounds; a simple clamp preserves linear dynamics throughout).
+        af32_store(&c.threshold_floor, (old_floor + delta).clamp(0.01, 1.0));
+        eq.rate_loop.last_update_tick = tick_n;
     }
-    eq.firing_rate_integral = eq.firing_rate_integral.clamp(-0.5, 0.5);
 
-    // Hard clamp, NOT soft_clamp. The sigmoid-based soft_clamp with k=10
-    // creates a bistable trap: values near the bounds get pinned there by
-    // the sigmoid's exponential tails, making the controller unable to
-    // escape 0.01 or 1.0 once it reaches them. A simple clamp preserves
-    // linear controller dynamics throughout the operating range.
-    let floor_delta = if is_sleeping {
-        // Intrinsic firing-rate homeostasis is largely suppressed during sleep.
-        // Let threshold drift gently back toward the biologic seed instead of
-        // ratcheting downward on replay-driven silence.
-        (THRESHOLD_FLOOR - old_floor) * 0.12
+    // ── Recovery accumulator (one-way underfire memory, not a loop) ──
+    // Updated EVERY sample (like the window EMAs — a derived tracking
+    // value, not an event-driven integrator). Deficit is the one-sided
+    // severity of underfiring: 0 at/above target, → 1 in total silence.
+    // Sleep bleeds it toward zero (April's validated rule). Immune to
+    // actuator clamps — that is the whole point: the low-bound
+    // anti-windup on the control integral must not erase the recovery
+    // signal when the floor is pinned and the network is starved.
+    let deficit = ((target_rate - eq.smoothed_firing_rate) / target_rate)
+        .clamp(0.0, 1.0);
+    if is_sleeping {
+        eq.rate_loop.recovery *= 1.0 - CTRL_SLEEP_RECOVERY_BLEED;
     } else {
-        rate_error * gain + eq.firing_rate_integral + stability.threshold_push - stability.threshold_relief
-    };
-    let new_floor = (old_floor + floor_delta).clamp(0.01, 1.0);
-    af32_store(&c.threshold_floor, new_floor);
+        eq.rate_loop.recovery += (deficit - eq.rate_loop.recovery) * CTRL_RECOVERY_ALPHA;
+    }
 
-    // ── 2. Wake-gated recovery drive for noise & sensory ignition ─────
-    // Firing-rate homeostasis in vivo is expressed during active wake and is
-    // largely suppressed during sleep (Hengen et al. 2016). Model that here as
-    // a slow recovery signal that restores exploratory/sensory drive toward the
-    // biologic seed level during sustained wakeful silence, while leaving the
-    // threshold and recurrent branch brakes free to clamp supercritical bursts.
-    let recovery_target = if is_sleeping {
-        0.0
-    } else {
-        ((-rate_error / c.target_firing_rate().max(0.01)).clamp(0.0, 1.0))
-            .max(current_underfire_relief)
-    };
-    let recovery_alpha = if is_sleeping {
-        0.35
-    } else if recovery_target > eq.recovery_drive {
-        0.12
-    } else {
-        0.04
-    };
-    eq.recovery_drive += (recovery_target - eq.recovery_drive) * recovery_alpha;
-    eq.recovery_drive = eq.recovery_drive.clamp(0.0, 1.0);
+    // ── Weight loop: signed mean weight → plasticity scale (only
+    //    plasticity loop) ── April drove ratio AND magnitude from two
+    //    independent error terms on one variable (redundant coupling);
+    //    collapsed to one integrator → one scalar actuator. The LTP:LTD
+    //    ratio is a fixed biological parameter (BCM-style), not a control
+    //    output. T1.3's live run showed sign-preserving LTD heals E/I
+    //    imbalance under feeding; the magnitude actuator preserves that.
+    let target_w = c.target_mean_weight().max(0.01); // avoid div-by-zero
+    let weight_error = (eq.smoothed_signed_weight - target_w) / target_w;
+    let weight_dt = tick_n.saturating_sub(eq.weight_loop.last_update_tick);
+    if ctrl_trigger_fires(weight_error, CTRL_WEIGHT_BAND_REL, tick_n, eq.weight_loop.last_update_tick) {
+        let scale = weight_loop_step(&mut eq.weight_loop, eq.smoothed_signed_weight, target_w, weight_dt);
+        let ltp = (LTP_RATE * scale).clamp(0.001, 0.1);
+        let ltd = (ltp / c.ltp_ltd_ratio()).clamp(0.0005, 0.05);
+        af32_store(&c.ltp_rate, ltp);
+        af32_store(&c.ltd_rate, ltd);
+        eq.weight_loop.last_update_tick = tick_n;
+    }
+    // Sampling cap is fixed now (April scheduled it by load; T1.4 does not).
+    c.ltp_sample_cap.store(LTP_SAMPLE_CAP, std::sync::atomic::Ordering::Relaxed);
 
-    // ── 3. Noise & input track a baseline-clamped drive floor ────────
-    // Recovery can lift exploratory/sensory drive back toward the biologic
-    // seed floor during sustained silence, but supercritical threshold braking
-    // must NOT inflate noise or replay/input above that seed. Otherwise the
-    // controller simultaneously clamps recurrent gain and reheats the network.
+    // ── Derived feedforward tracking values (no feedback loop) ────────
+    // April's scheduled gains (exploratory_scale, recurrent_scale) are
+    // deleted — noise/input/reverb are derived tracking values: fixed
+    // ratios of the slow state. Recovery lift comes from the one-way
+    // underfire accumulator (EMA of deficit, own time constant) — NOT
+    // the control integral: the low-bound anti-windup bleeds the
+    // integral toward zero, which would erase the lift exactly when the
+    // floor is pinned and the network is starved (caught by the T1.4
+    // burst/collapse test). April's rule preserved: braking must NEVER
+    // inflate noise or input above seed.
+    let new_floor = c.threshold_floor();
     let drive_seed = new_floor.min(THRESHOLD_FLOOR);
-    let drive_floor = drive_seed + (THRESHOLD_FLOOR - drive_seed) * eq.recovery_drive;
-    let new_noise = (drive_floor * c.noise_fraction() * stability.exploratory_scale)
-        .max(crate::constants::MIN_NOISE_AMP);
+    let lift = recovery_lift(eq.rate_loop.recovery);
+    let drive_floor = drive_seed + (THRESHOLD_FLOOR - drive_seed) * lift;
+    let new_noise = (drive_floor * c.noise_fraction()).max(crate::constants::MIN_NOISE_AMP);
     af32_store(&c.noise_amp, new_noise);
-    af32_store(&c.input_strength, drive_floor * c.input_ratio() * stability.recurrent_scale);
+    af32_store(&c.input_strength, drive_floor * c.input_ratio());
 
-    // ── 3b. Active-set entry threshold tracks noise amplitude ─────────
+    // ── Active-set entry threshold tracks noise amplitude ─────────────
     // The "meaningful depolarization" threshold must scale with intrinsic
     // channel noise — a neuron in a noisy environment needs more charge to
     // be distinguished from baseline fluctuations. The same Nav/Kv kinetics
@@ -261,41 +323,7 @@ pub(crate) unsafe fn equilibrium_update(
     // barrier — most membrane fluctuations are worth tracking.
     af32_store(&c.active_epsilon, (new_noise * 0.4).clamp(0.003, 0.05));
 
-    // ── 4. STDP rate calibration for weight stationarity ─────────────
-    // Uses SIGNED mean weight — the actual E/I balance the network feels.
-    // If signed weight drifts below target → strengthen LTP (boost ratio).
-    // If above target → ease off. This is the true negative feedback loop.
-    let signed_error = eq.smoothed_signed_weight - c.target_mean_weight();
-
-    // Dynamic ltp_ltd_ratio: self-correcting via relative error.
-    // Gain is implicit: error / target gives a dimensionless fraction.
-    // At half the target weight → relative error = -0.5 → ratio_adj = 1.5
-    // At double the target     → relative error = +1.0 → ratio_adj clamped to 0.5
-    // No manual gain knob — the target itself is the reference scale.
-    let base_ratio = c.ltp_ltd_ratio();
-    let target_w = c.target_mean_weight().max(0.01); // avoid div-by-zero
-    let relative_error = signed_error / target_w;
-    let ratio_adj = (1.0 - relative_error).clamp(0.5, 2.5);
-    let effective_ratio = (base_ratio * ratio_adj).clamp(2.0, 30.0);
-
-    // LTP rate adjusts from magnitude error — relative, like the ratio.
-    // Weights at half the target → relative mag error = -0.5 → ltp_adj = 1.5× base
-    // Weights at double target   → relative mag error = +1.0 → ltp_adj clamped to 0.2× base
-    let mag_error = eq.smoothed_mean_weight - c.target_mean_weight();
-    let relative_mag_error = mag_error / target_w;
-    let base_ltp = 0.015_f32;
-    let ltp_adj = base_ltp * (1.0 - relative_mag_error).clamp(0.2, 3.0);
-    let new_ltp = (ltp_adj * stability.plasticity_brake).clamp(0.001, 0.1);
-    let new_ltd = ((new_ltp / effective_ratio) * stability.ltd_boost).clamp(0.0005, 0.05);
-    af32_store(&c.ltp_rate, new_ltp);
-    af32_store(&c.ltd_rate, new_ltd);
-    c.ltp_sample_cap.store(
-        ((LTP_SAMPLE_CAP as f32) * stability.sampling_scale).round()
-            .clamp(8.0, LTP_SAMPLE_CAP as f32) as usize,
-        std::sync::atomic::Ordering::Relaxed,
-    );
-
-    // ── 5. Soma leak hierarchy from base_half_life ───────────────────
+    // ── 1. Soma leak hierarchy from base_half_life ───────────────────
     // leak = exp(-ln2 / half_life)
     let bhl = c.base_half_life();
     let leak_from_hl = |hl: f32| -> f32 { (-0.693147 / hl).exp() };
@@ -303,12 +331,13 @@ pub(crate) unsafe fn equilibrium_update(
     af32_store(&c.soma_leak_word,        leak_from_hl(bhl * WORD_HL_MULT));
     af32_store(&c.soma_leak_abstraction, leak_from_hl(bhl * ABSTRACT_HL_MULT));
 
-    // ── 6. Reverb boost tracks mean weight ───────────────────────────
-    let new_reverb = (eq.smoothed_mean_weight * c.reverb_fraction() * stability.reverb_scale)
+    // ── 2. Reverb boost tracks mean weight ───────────────────────────
+    // Derived tracking value (April scheduled it by load; T1.4 does not).
+    let new_reverb = (eq.smoothed_mean_weight * c.reverb_fraction())
         .clamp(0.0, 0.05);
     af32_store(&c.reverb_boost, new_reverb);
 
-    // ── 7. Neurogenesis cofire_frac from firing statistics ────────────
+    // ── 3. Neurogenesis cofire_frac from firing statistics ────────────
     // Expected co-firing by chance = firing_rate (binomial mean).
     // Threshold = mean + N×σ so only statistically significant clusters
     // trigger neurogenesis.
@@ -318,7 +347,7 @@ pub(crate) unsafe fn equilibrium_update(
     let stat_threshold = (p + c.neurogenesis_sigma() * sigma).clamp(0.05, 0.50);
     af32_store(&c.neurogenesis_cofire_frac, stat_threshold);
 
-    // ── 8. Abstraction wiring weights track network norms ────────────
+    // ── 4. Abstraction wiring weights track network norms ────────────
     let mw = eq.smoothed_mean_weight.max(0.01);
     af32_store(&c.abstraction_soma_w, (mw * c.abstraction_w_ratio()).clamp(0.01, 0.5));
     af32_store(&c.abstraction_dend_w, (mw * c.abstraction_d_ratio()).clamp(0.01, 0.5));
@@ -402,16 +431,24 @@ mod tests {
         recently_fired: usize,
         is_sleeping: bool,
         iterations: usize,
-    ) -> (f32, f32, f32, usize, f32, EquilibriumState) {
+        edge_count: usize,
+        weight: f32,
+    ) -> (f32, f32, f32, f32, f32, EquilibriumState) {
         let cfg = CFG.get_or_init(BrainConfig::new);
         cfg.reset_all();
 
         let mut tick_n = 1_000;
-        let mut edges = vec![Edge { target: 0, weight: 0.0, eligibility: 0.0 }];
         let mut eq = EquilibriumState::new();
 
         for _ in 0..iterations.max(1) {
-            let mut nodes = build_nodes(tick_n, recently_fired, 100);
+            let (mut nodes, mut edges) = if edge_count > 0 {
+                build_nodes_with_edges(tick_n, recently_fired, 100, edge_count, weight)
+            } else {
+                (
+                    build_nodes(tick_n, recently_fired, 100),
+                    vec![Edge { target: 0, weight: 0.0, eligibility: 0.0 }],
+                )
+            };
             unsafe {
                 equilibrium_update(
                     nodes.as_mut_ptr(),
@@ -430,123 +467,138 @@ mod tests {
             cfg.threshold_floor(),
             cfg.input_strength(),
             cfg.noise_amp(),
-            cfg.ltp_sample_cap(),
-            af32_load(&cfg.reverb_boost),
+            cfg.ltp_rate(),
+            cfg.ltd_rate(),
             eq,
         )
     }
 
+    // ══════════════════════════════════════════════════════════════════
+    // T1.4 acceptance tests (design §5; RECON/T1_4_two_timescale_design.md)
+    // ══════════════════════════════════════════════════════════════════
+
+    /// Actuator separation: branching and growth measurements must not move
+    /// ANY actuator (floor, LTP, LTD) when rate/weight conditions match.
     #[test]
-    fn supercritical_windows_apply_stronger_braking_than_neutral_windows() {
+    fn controller_does_not_schedule_on_branching_or_growth() {
         let _guard = test_guard();
 
-        let neutral = WindowStats {
-            fired: 100,
-            wakeups: 100,
-            new_edges: 5,
-            ..Default::default()
-        };
-        let supercritical = WindowStats {
-            fired: 100,
-            wakeups: 300,
-            new_edges: 25,
-            ..Default::default()
-        };
+        // Identical rate/weight conditions, differing only in the
+        // branching/growth measurements. T1.4: these quantities are
+        // measured but never drive actuators.
+        let calm = WindowStats { fired: 100, wakeups: 100, new_edges: 5, ..Default::default() };
+        let hot = WindowStats { fired: 100, wakeups: 300, new_edges: 25, ..Default::default() };
 
-        let (neutral_floor, neutral_input, neutral_noise, neutral_ltp_cap, neutral_reverb, neutral_eq) =
-            run_case(neutral, 6, false, 4);
-        let (super_floor, super_input, super_noise, super_ltp_cap, super_reverb, super_eq) =
-            run_case(supercritical, 6, false, 4);
+        // Rate 0 and weight 0 are both far out of band, so both loops
+        // actually actuate — the equality assertions below are about real
+        // movement, not frozen defaults.
+        let (a_floor, _a_in, _a_n, a_ltp, a_ltd, a_eq) = run_case(calm, 0, false, 6, 96, 0.0);
+        let (b_floor, _b_in, _b_n, b_ltp, b_ltd, b_eq) = run_case(hot, 0, false, 6, 96, 0.0);
 
-        assert!(super_eq.smoothed_branching_ratio > neutral_eq.smoothed_branching_ratio);
-        assert!(super_eq.smoothed_edge_growth > neutral_eq.smoothed_edge_growth);
-        assert!(super_floor > neutral_floor);
-        assert!(super_input < neutral_input);
-        assert!(super_noise <= neutral_noise);
-        assert!(super_ltp_cap < neutral_ltp_cap);
-        assert!(super_reverb < neutral_reverb);
+        // Measurements differ (the windows really did differ)...
+        assert!(b_eq.smoothed_branching_ratio > a_eq.smoothed_branching_ratio);
+        assert!(b_eq.smoothed_edge_growth > a_eq.smoothed_edge_growth);
+        // ...but no actuator moved differently.
+        assert_eq!(a_floor, b_floor);
+        assert_eq!(a_ltp, b_ltp);
+        assert_eq!(a_ltd, b_ltd);
+        // Non-triviality: both loops actually actuated.
+        assert!(a_floor < THRESHOLD_FLOOR, "rate loop must relieve the floor under silence");
+        assert!(a_ltp > LTP_RATE, "weight loop must boost LTP under weight deficit");
     }
 
+    /// Wake silence winds the recovery accumulator up → lift rises →
+    /// floor relieved below seed. Sleep bleeds the accumulator and
+    /// relaxes the floor toward seed — no relief above seed (April's rule).
     #[test]
-    fn stability_profile_uses_one_load_signal_for_all_brakes() {
-        let neutral = stability_profile(0.0, 0.0, 0.0, 0.0);
-        let hot = stability_profile(1.2, 0.8, 0.0, 0.0);
-        let relieved = stability_profile(-0.6, 0.0, 0.0, 0.0);
-
-        assert!(hot.threshold_push > neutral.threshold_push);
-        assert!(hot.recurrent_scale < neutral.recurrent_scale);
-        assert!(hot.plasticity_brake < neutral.plasticity_brake);
-        assert!(hot.reverb_scale < neutral.reverb_scale);
-        assert!(hot.sampling_scale < neutral.sampling_scale);
-        assert!(hot.ltd_boost > neutral.ltd_boost);
-        assert!(relieved.threshold_relief > neutral.threshold_relief);
-        assert!(relieved.recurrent_scale <= 1.15);
-        assert!(relieved.exploratory_scale >= neutral.exploratory_scale);
-    }
-
-    #[test]
-    fn structural_load_adds_braking_before_growth_ratio_runs_hot() {
-        let neutral = stability_profile(0.0, 0.0, 0.0, 0.0);
-        let dense = stability_profile(0.0, 0.0, (96.0 / MEAN_EC).ln(), 0.0);
-
-        assert!(dense.threshold_push > neutral.threshold_push);
-        assert!(dense.recurrent_scale < neutral.recurrent_scale);
-        assert!(dense.plasticity_brake < neutral.plasticity_brake);
-        assert!(dense.sampling_scale < neutral.sampling_scale);
-    }
-
-    #[test]
-    fn underfiring_relief_reduces_threshold_push_and_restores_exploration() {
-        let burst = stability_profile(1.2, 0.6, 0.8, 0.0);
-        let collapsed = stability_profile(1.2, 0.6, 0.8, 1.0);
-
-        assert!(collapsed.threshold_push < burst.threshold_push);
-        assert!(collapsed.threshold_relief > burst.threshold_relief);
-        assert!(collapsed.exploratory_scale > burst.exploratory_scale);
-    }
-
-    #[test]
-    fn wake_recovery_restores_drive_without_removing_branch_brakes() {
+    fn sleep_relaxes_floor_and_bleeds_integral_vs_wake() {
         let _guard = test_guard();
 
-        let low_firing_supercritical = WindowStats {
-            fired: 100,
-            wakeups: 130,
-            new_edges: 6,
-            ..Default::default()
-        };
+        let window = WindowStats { fired: 100, wakeups: 80, new_edges: 4, ..Default::default() };
 
-        let (_wake_floor, wake_input, wake_noise, _wake_ltp_cap, _wake_reverb, wake_eq) =
-            run_case(low_firing_supercritical.clone(), 0, false, 8);
-        let (_sleep_floor, sleep_input, sleep_noise, _sleep_ltp_cap, _sleep_reverb, sleep_eq) =
-            run_case(low_firing_supercritical, 0, true, 8);
-
-        assert!(wake_eq.smoothed_branching_ratio > TARGET_BRANCHING_RATIO);
-        assert!(wake_eq.recovery_drive > sleep_eq.recovery_drive + 0.15);
+        // Wake silence: 12 samples ≈ 1,200 ticks, several events.
+        let (wake_floor, wake_input, wake_noise, _wl, _wd, wake_eq) =
+            run_case(window.clone(), 0, false, 12, 0, 0.0);
+        assert!(wake_eq.rate_loop.integral < 0.0,
+            "wake silence must wind the integrator negative");
+        assert!(wake_eq.rate_loop.recovery > 0.2,
+            "recovery lift must rise during sustained wake silence");
+        assert!(wake_floor < THRESHOLD_FLOOR,
+            "wake relief must push the floor below seed");
+        assert!(wake_noise >= MIN_NOISE_AMP);
         assert!(wake_input > 0.0);
-        assert!(sleep_input > 0.0);
-        assert!(wake_noise >= crate::constants::MIN_NOISE_AMP);
-        assert!(sleep_noise >= crate::constants::MIN_NOISE_AMP);
+
+        // Sleep: integral bleeds toward zero, floor relaxes toward seed.
+        let cfg = CFG.get_or_init(BrainConfig::new);
+        cfg.reset_all();
+        af32_store(&cfg.threshold_floor, 0.10);
+        let mut eq = EquilibriumState::new();
+        eq.rate_loop.integral = -0.3;
+        let mut tick_n = 1_000;
+        let mut edges = vec![Edge { target: 0, weight: 0.0, eligibility: 0.0 }];
+        for _ in 0..4 {
+            let mut nodes = build_nodes(tick_n, 0, 100);
+            unsafe {
+                equilibrium_update(
+                    nodes.as_mut_ptr(),
+                    nodes.len(),
+                    edges.as_mut_ptr(),
+                    tick_n,
+                    &window,
+                    true,
+                    &mut eq,
+                );
+            }
+            tick_n += 100;
+        }
+        assert!(eq.rate_loop.integral > -0.3, "sleep must bleed the integral toward zero");
+        assert!(eq.rate_loop.integral <= 0.0);
+        assert!(cfg.threshold_floor() > 0.10, "sleep must relax the floor toward seed");
+        assert!(cfg.threshold_floor() <= THRESHOLD_FLOOR + 1e-6);
+        // No relief above seed during sleep (April's validated rule).
+        assert!(cfg.noise_amp() <= MIN_NOISE_AMP.max(THRESHOLD_FLOOR * cfg.noise_fraction()) + 1e-6);
+        assert!(cfg.input_strength() <= THRESHOLD_FLOOR * cfg.input_ratio() + 1e-6);
     }
 
+    /// Burst → floor pushed up (slow push, step-capped). Collapse →
+    /// recovery accumulator winds up, drive recovers toward seed but
+    /// never above it.
     #[test]
-    fn burst_then_collapse_recovers_noise_and_recovery_drive() {
+    fn burst_then_collapse_recovers_drive_via_integrator() {
         let _guard = test_guard();
 
         let cfg = CFG.get_or_init(BrainConfig::new);
         cfg.reset_all();
 
-        let window = WindowStats {
-            fired: 100,
-            wakeups: 320,
-            new_edges: 5,
-            ..Default::default()
-        };
+        let window = WindowStats { fired: 100, wakeups: 320, new_edges: 5, ..Default::default() };
 
+        // Burst phase: 60% firing → floor pushed up slowly.
         let mut tick_n = 1_000;
         let mut eq = EquilibriumState::new();
         for _ in 0..4 {
-            let (mut nodes, mut edges) = build_nodes_with_edges(tick_n, 60, 100, 96, TARGET_MEAN_WEIGHT);
+            let (mut nodes, mut edges) =
+                build_nodes_with_edges(tick_n, 60, 100, 96, TARGET_MEAN_WEIGHT);
+            unsafe {
+                equilibrium_update(
+                    nodes.as_mut_ptr(),
+                    nodes.len(),
+                    edges.as_mut_ptr(),
+                    tick_n,
+                    &window,
+                    false,
+                    &mut eq,
+                );
+            }
+            tick_n += 100;
+        }
+        let floor_after_burst = cfg.threshold_floor();
+        assert!(floor_after_burst > THRESHOLD_FLOOR,
+            "burst must push the floor up (slow push)");
+
+        // Collapse phase: sustained silence unwinds the burst charge.
+        for _ in 0..100 {
+            let (mut nodes, mut edges) =
+                build_nodes_with_edges(tick_n, 0, 100, 96, TARGET_MEAN_WEIGHT);
             unsafe {
                 equilibrium_update(
                     nodes.as_mut_ptr(),
@@ -561,10 +613,48 @@ mod tests {
             tick_n += 100;
         }
 
-        let burst_noise = cfg.noise_amp();
+        assert!(eq.rate_loop.integral < 0.0,
+            "integral must unwind to negative after the burst");
+        assert!(eq.rate_loop.recovery > 0.2,
+            "recovery lift must rise after collapse");
+        // Drive recovers toward seed: above the channel-noise floor
+        // (recovery engaged), never above the biological seed.
+        assert!(cfg.noise_amp() > MIN_NOISE_AMP,
+            "drive must recover above the channel-noise floor");
+        assert!(cfg.noise_amp() <= MIN_NOISE_AMP.max(THRESHOLD_FLOOR * cfg.noise_fraction()) + 1e-6);
+        assert!(cfg.input_strength() > 0.0);
+        assert!(cfg.input_strength() <= THRESHOLD_FLOOR * cfg.input_ratio() + 1e-6);
+    }
 
-        for _ in 0..12 {
-            let (mut nodes, mut edges) = build_nodes_with_edges(tick_n, 0, 100, 96, TARGET_MEAN_WEIGHT);
+    /// Event trigger: fires only when the error leaves the band AND the
+    /// T_min dwell elapsed. Closed-loop check: sustained out-of-band
+    /// error at 100-tick sampling → actuation spacing ≥ T_min.
+    #[test]
+    fn event_trigger_respects_band_and_min_interval() {
+        let _guard = test_guard();
+
+        // In band → never fires (the deadzone IS the hover window).
+        assert!(!ctrl_trigger_fires(0.01, CTRL_RATE_BAND, 10_000, 0));
+        assert!(!ctrl_trigger_fires(-CTRL_RATE_BAND, CTRL_RATE_BAND, 10_000, 0));
+        // Out of band → fires once the dwell elapsed.
+        assert!(ctrl_trigger_fires(0.021, CTRL_RATE_BAND, 10_000, 0));
+        assert!(ctrl_trigger_fires(-0.07, CTRL_RATE_BAND, 10_000, 9_000));
+        // Dwell guard: no fire within T_min of the last event.
+        assert!(!ctrl_trigger_fires(0.07, CTRL_RATE_BAND, 10_100, 10_000));
+        assert!(!ctrl_trigger_fires(0.07, CTRL_RATE_BAND, 10_299, 10_000));
+        assert!(ctrl_trigger_fires(0.07, CTRL_RATE_BAND, 10_300, 10_000));
+
+        // Closed-loop: rate 0 → sustained out-of-band error.
+        let cfg = CFG.get_or_init(BrainConfig::new);
+        cfg.reset_all();
+        let mut eq = EquilibriumState::new();
+        let window = WindowStats { fired: 100, wakeups: 80, new_edges: 4, ..Default::default() };
+        let mut edges = vec![Edge { target: 0, weight: 0.0, eligibility: 0.0 }];
+        let mut actuation_ticks: Vec<u32> = Vec::new();
+        let mut tick_n = 1_000;
+        for _ in 0..20 {
+            let before = cfg.threshold_floor();
+            let mut nodes = build_nodes(tick_n, 0, 100);
             unsafe {
                 equilibrium_update(
                     nodes.as_mut_ptr(),
@@ -576,11 +666,202 @@ mod tests {
                     &mut eq,
                 );
             }
+            let after = cfg.threshold_floor();
+            if (after - before).abs() > 1e-7 {
+                actuation_ticks.push(tick_n);
+            }
             tick_n += 100;
         }
+        assert!(!actuation_ticks.is_empty(), "sustained out-of-band error must actuate");
+        for w in actuation_ticks.windows(2) {
+            assert!(w[1] - w[0] >= CTRL_MIN_EVENT_INTERVAL,
+                "event spacing must respect T_min: {} → {}", w[0], w[1]);
+        }
+    }
 
-        assert!(cfg.noise_amp() > burst_noise);
-        assert!(eq.recovery_drive > 0.2);
+    /// Anti-windup (Åström integrator clamping): at a pinned actuator
+    /// bound the integral decays instead of accumulating, so release is
+    /// immediate. Contrast: a wound-up integral keeps pushing for many
+    /// events after release — the windup delay the clamp prevents.
+    #[test]
+    fn integrator_clamp_prevents_windup_at_floor_saturation() {
+        let _guard = test_guard();
+
+        // Sustained overfire with the floor pinned at the high clamp.
+        let mut lp = RateLoop { integral: 0.0, recovery: 0.0, last_update_tick: 0 };
+        let mut floor = 0.999;
+        for _ in 0..10 {
+            let step = rate_loop_step(
+                &mut lp,
+                0.5,
+                TARGET_FIRING_RATE,
+                300,
+                floor,
+                false,
+                CTRL_KP_UP,
+                CTRL_KP_DOWN,
+            );
+            assert!(lp.integral.abs() < 0.05, "integral must not wind up at the high clamp");
+            floor = (floor + step).clamp(0.01, 1.0);
+        }
+        assert!(floor >= 0.99, "floor stays pinned at the high clamp");
+
+        // Release to silence: recovery must start immediately — the first
+        // release event already pushes down (no unwinding delay).
+        let floor_before_release = floor;
+        let mut floor2 = floor;
+        let mut negative_steps = 0;
+        for _ in 0..3 {
+            let step = rate_loop_step(
+                &mut lp,
+                0.0,
+                TARGET_FIRING_RATE,
+                300,
+                floor2,
+                false,
+                CTRL_KP_UP,
+                CTRL_KP_DOWN,
+            );
+            if step < 0.0 {
+                negative_steps += 1;
+            }
+            floor2 = (floor2 + step).clamp(0.01, 1.0);
+            assert!(lp.integral.abs() < 0.1);
+        }
+        assert!(negative_steps >= 2, "floor must start recovering immediately after release");
+        assert!(floor2 < floor_before_release - 0.02, "floor must drop promptly after release");
+
+        // Contrast: April-style wound-up integral at the ±0.5 clamp keeps
+        // pushing the floor up for many events after release.
+        let mut wound = RateLoop { integral: CTRL_RATE_INTEGRATOR_CLAMP, recovery: 0.0, last_update_tick: 0 };
+        let mut floor_w = 1.0;
+        let mut positive_steps = 0;
+        for _ in 0..5 {
+            let step = rate_loop_step(
+                &mut wound,
+                0.0,
+                TARGET_FIRING_RATE,
+                300,
+                floor_w,
+                false,
+                CTRL_KP_UP,
+                CTRL_KP_DOWN,
+            );
+            if step > 0.0 {
+                positive_steps += 1;
+            }
+            floor_w = (floor_w + step).clamp(0.01, 1.0);
+        }
+        assert!(positive_steps >= 3,
+            "windup delay: a saturated integral keeps pushing up after release");
+    }
+
+    /// Oscillation test (design §5): closed-loop discrete simulation of
+    /// the rate loop on a reduced first-order plant (rate follows
+    /// excitability = SEED/floor, τ = 50 ticks), 100-tick sampling,
+    /// symmetric EMA measurement — driving the REAL rate_loop_step +
+    /// ctrl_trigger_fires code path with the REAL constants. Burst
+    /// perturbation at t = 5,000, then release.
+    ///
+    /// April's controller would ring here: asymmetric measurement EMAs
+    /// (τ ≈ 2,000) + uncapped ×10·e integral + periodic 100-tick
+    /// actuation = limit cycle. The T1.4 loop must settle without
+    /// sustained ringing, and the asymmetric gains must not ring harder
+    /// than symmetric ones (same oscillation count).
+    #[test]
+    fn slow_controller_does_not_oscillate_with_asymmetric_gains() {
+        let _guard = test_guard();
+
+        fn simulate(kp_up: f32, kp_down: f32) -> (i32, bool, bool, f32) {
+            // Returns (ring_count, settled_in_2x_band_by_20k, floor_stayed_bounded, final_rate).
+            let target = TARGET_FIRING_RATE;
+            let mut floor = THRESHOLD_FLOOR;
+            let mut rate = target;
+            let mut rate_est = target;
+            let mut lp = RateLoop { integral: 0.0, recovery: 0.0, last_update_tick: 0 };
+
+            let mut ring_count = 0i32;
+            let mut last_sign = 0i32;
+            let mut floor_bounded = true;
+            let mut settled_by_20k = false;
+
+            for tick in 1..=25_000u32 {
+                // ── Plant: first-order relaxation toward excitability-scaled target
+                let plant_target = if (5_000..5_300).contains(&tick) {
+                    0.3 // forced burst
+                } else {
+                    target * (THRESHOLD_FLOOR / floor)
+                };
+                rate += (plant_target - rate) / 50.0;
+
+                if !(0.01..=1.0).contains(&floor) {
+                    floor_bounded = false;
+                }
+
+                // ── Sample + actuate check every 100 ticks ──
+                if tick % 100 == 0 {
+                    rate_est += (rate - rate_est) * CTRL_MEASUREMENT_ALPHA;
+                    let error = rate_est - target;
+
+                    // Ringing metric: sign changes of (rate − target) after
+                    // the burst, deadbanded to the actuation band (sub-band
+                    // jitter is not ringing).
+                    if tick > 5_300 {
+                        let s = if rate > target + CTRL_RATE_BAND { 1 }
+                                else if rate < target - CTRL_RATE_BAND { -1 }
+                                else { 0 };
+                        if s != 0 {
+                            if last_sign != 0 && s != last_sign {
+                                ring_count += 1;
+                            }
+                            last_sign = s;
+                        }
+                    }
+
+                    // Settling: within 2× band of target by t = 20,000.
+                    if tick == 20_000 {
+                        settled_by_20k = (rate - target).abs() <= 2.0 * CTRL_RATE_BAND;
+                    }
+
+                    // ── The real rate-loop code path ──
+                    let dt = tick.saturating_sub(lp.last_update_tick);
+                    if ctrl_trigger_fires(error, CTRL_RATE_BAND, tick, lp.last_update_tick) {
+                        let delta = rate_loop_step(
+                            &mut lp,
+                            rate_est,
+                            target,
+                            dt,
+                            floor,
+                            false,
+                            kp_up,
+                            kp_down,
+                        );
+                        floor = (floor + delta).clamp(0.01, 1.0);
+                        lp.last_update_tick = tick;
+                    }
+                }
+            }
+
+            (ring_count, settled_by_20k, floor_bounded, rate)
+        }
+
+        let (ring_asym, settled_asym, bounded_asym, final_rate_asym) =
+            simulate(CTRL_KP_UP, CTRL_KP_DOWN);
+        let (ring_sym, settled_sym, bounded_sym, _) = simulate(0.135, 0.135);
+
+        // (a) rate returns within 2× band of target within 20,000 ticks
+        assert!(settled_asym, "rate must settle within 2× band by t=20,000 (asymmetric gains)");
+        assert!(settled_sym, "rate must settle within 2× band by t=20,000 (symmetric gains)");
+        // (b) no sustained ringing after the burst
+        assert!(ring_asym <= 3, "asymmetric gains must not limit-cycle (ring_count = {ring_asym})");
+        assert!(ring_sym <= 3, "symmetric gains must not limit-cycle (ring_count = {ring_sym})");
+        // (c) threshold stays in [0.01, 1.0]
+        assert!(bounded_asym && bounded_sym, "threshold must stay in [0.01, 1.0]");
+        // (d) asymmetric gains do not create a limit cycle symmetric
+        //     gains wouldn't (same oscillation count).
+        assert_eq!(ring_asym, ring_sym, "asymmetric gains must not create extra oscillation");
+        // Sanity: final rate near target.
+        assert!((final_rate_asym - TARGET_FIRING_RATE).abs() < 2.0 * CTRL_RATE_BAND);
     }
 
     #[test]
@@ -591,26 +872,21 @@ mod tests {
         assert_eq!(wta_drive_ratio(-0.05, 1.0), 0.5);
     }
 
+    /// Sleep update: integral bleeds toward zero, floor relaxes toward
+    /// seed, drive stays seed-bounded. (April's validated sleep behavior.)
     #[test]
     fn sleep_updates_bleed_controller_state_instead_of_winding_it_up() {
         let _guard = test_guard();
 
         let cfg = CFG.get_or_init(BrainConfig::new);
         cfg.reset_all();
+        af32_store(&cfg.threshold_floor, 0.15);
 
+        let window = WindowStats { fired: 100, wakeups: 80, new_edges: 4, ..Default::default() };
+        let mut eq = EquilibriumState::new();
+        eq.rate_loop.integral = -0.4;
         let mut tick_n = 1_000;
         let mut edges = vec![Edge { target: 0, weight: 0.0, eligibility: 0.0 }];
-        let mut eq = EquilibriumState::new();
-        eq.smoothed_firing_rate = 0.02;
-        eq.firing_rate_integral = -0.4;
-        eq.recovery_drive = 1.0;
-
-        let window = WindowStats {
-            fired: 100,
-            wakeups: 80,
-            new_edges: 4,
-            ..Default::default()
-        };
         let mut nodes = build_nodes(tick_n, 0, 100);
 
         unsafe {
@@ -626,9 +902,16 @@ mod tests {
         }
         tick_n += 100;
 
-        assert!(eq.firing_rate_integral > -0.4);
-        assert!(eq.recovery_drive < 1.0);
+        // Sleep bleeds the integral toward zero (April's validated bleed)
+        // and never winds it up further.
+        assert!(eq.rate_loop.integral > -0.4);
+        assert!(eq.rate_loop.integral <= 0.0);
+        // The floor relaxes toward seed (stays in (0.1, seed]).
         assert!(cfg.threshold_floor() > 0.1);
+        assert!(cfg.threshold_floor() <= THRESHOLD_FLOOR + 1e-6);
+        // Drive stays seed-bounded and never below the channel-noise floor.
+        assert!(cfg.noise_amp() >= MIN_NOISE_AMP);
+        assert!(cfg.input_strength() > 0.0);
         assert!(tick_n > 1_000);
     }
 

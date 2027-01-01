@@ -3,7 +3,7 @@
 > Master thread document. Maintained by Juniper (Hermes agent, profile `deidre`).
 > Purpose: this project never goes silent again. Status, next actions, and decisions live here.
 > This file travels with the folder. Companions: `TRAJECTORIES.md`, `DEPENDENCIES.md`.
-> Last updated: 2026-12-28 by Juniper.
+> Last updated: 2027-01-01 by Juniper.
 
 ## Identity
 - **What it is**: a self-organizing text-emergence engine — a spiking brain on CPU, no backprop,
@@ -104,10 +104,22 @@
    fires (105 consolidation cycles), LTD>LTP is the healing mechanism not a death signal, and the
    inhibitory drift fully recovers (mean_weight -0.045 → +0.028, held through idle). See decision log.
    Next: T1.4.
-5. [ ] T1.4 — controller restructure: two-timescale split (fast dynamics per tick, parameters as
-   slow reduced model), integral time constant ≥ ~4× total loop delay, one controlled variable
-   per integrator, event-triggered parameter updates. DELETE `stability_profile`. Test: the
-   oscillation-aware tests in the physics.rs test module pass with asymmetric gains.
+5. [x] T1.4 — DONE 2027-01-01 (unit-level): two-timescale controller restructure IMPLEMENTED.
+   Design doc RECON/T1_4_two_timescale_design.md (locked 12-31, revised 01-01 — Addendum A).
+   `stability_profile` + `StabilityProfile` DELETED; two event-driven integrators only (rate loop →
+   threshold_floor, weight loop → plasticity scale), symmetric window EMAs (α=0.2, τ≈500) replace
+   April's asymmetric ones (τ≈2,000), band trigger + T_min=300 dwell, soft saturating error,
+   Åström anti-windup, per-event step cap ±0.03. Branching/edge-growth/mean-EC measured, never
+   actuated (structural_pressure deleted). `tick()` untouched. Suite **28/28 GREEN** (debug +
+   release builds), incl. the required oscillation test (`slow_controller_does_not_oscillate_with_
+   asymmetric_gains`: closed-loop sim, burst perturbation, asymmetric gains ring no harder than
+   symmetric — 0 vs 0 sign changes) + actuator-separation + windup-clamp tests. **Design conflict
+   caught by tests and fixed** (Addendum A): recovery lift originally derived from the rate
+   integrator — the low-bound anti-windup bleeds that integral to zero, erasing the lift exactly
+   when the floor is pinned; lift moved to a dedicated one-way accumulator (`RateLoop.recovery`,
+   EMA of deficit, τ≈2,000, sleep-bleeded — not a control loop). NOT yet live-validated: the
+   T1.3 live-validation protocol (thorough feed + sleep) is the gate, needs Sean's OK (:8091
+   single-slot contention, 6GB state). Next: live validation on Sean's go → then T1.5.
 6. [ ] T1.5 — define measurable emergence targets (the credit milestones): next-word stability on
    held-out corpus sentences, σ ≈ 1 criticality (branching-ratio estimator), recall recovered
    after replay/sleep, firing rate in 5–10% band. Numbers here = the preprint (T4).
@@ -279,3 +291,30 @@
   VERDICT: T1.3 holds under sustained real-world load. No death class (silence / avalanche / negative-mean
   collapse) was approached at any point. The December inhibitory drift is recoverable by feeding. Analysis
   script: run_live/analyze_t13.py. Next: T1.4 controller restructure.
+- 2027-01-01 (Juniper): **T1.4 controller restructure IMPLEMENTED — 28/28 GREEN, unit-level.**
+  Took the task over manually (design doc already locked; implementation is architecture work —
+  same reasoning as T1.3: dispatching would re-derive it child-side). What landed: (a) April's
+  asymmetric EMAs replaced by symmetric window EMAs, α=0.2 (τ≈500 vs April's τ≈2,000 — the phase
+  lag that drove ω·L past the Hopf point is gone); (b) `stability_profile` + `StabilityProfile`
+  DELETED — with the fast layer bounded (T1.1/T1.2/T1.3), slow loops are structurally stable, no
+  gain scheduling needed; (c) two event-driven integrators only — RATE loop (firing rate →
+  threshold_floor, Ti=2,400=4×L, band trigger + T_min=300 dwell, soft saturating error, Åström
+  anti-windup, per-event step cap ±0.03) and WEIGHT loop (signed mean weight → plasticity scale);
+  (d) actuator separation: branching ratio, edge growth, mean edge count MEASURED, never actuated
+  (April's `structural_pressure` deleted — T1.5 may target them); (e) reverb boost purely derived
+  tracking (`smoothed_mean_weight × reverb_fraction`, clamp 0–0.05); April's load scheduling gone.
+  Constants only (constants.rs, no config.json knobs — §7/T1.1/T1.3 precedent). `tick()` untouched.
+  **The acceptance tests earned their keep on first run:** the burst/collapse recovery test FAILED
+  (lift ≈ 0.16 after 10k ticks of pinned silence, design assumed ≈ 0.9) — root cause: the design
+  derived the recovery lift from the rate integrator, but the §3.3 low-bound anti-windup bleeds
+  that integral toward zero, erasing the lift exactly when the floor is pinned and the network is
+  starved. Two correct local mechanisms contradicting through a shared state variable. Fix: the
+  lift gets a dedicated one-way accumulator (`RateLoop.recovery` — EMA of deficit
+  clamp((target−rate)/target,0,1), α=0.05/sample τ≈2,000, sleep-bleed 0.35, NOT a control loop:
+  no setpoint, no actuator feedback, immune to clamps; astability kept — lift → 1 only
+  asymptotically). Design doc revised inline + Addendum A records the conflict, evidence,
+  resolution, and the lesson. All 5 new acceptance tests + the required oscillation test now pass
+  (asymmetric gains ring no harder than symmetric: 0 vs 0 sign changes over 25k ticks with a burst
+  perturbation). Build clean debug + release on GNU toolchain. NOT live-validated yet — the
+  thorough-feed protocol is the gate and needs Sean's OK (:8091 contention, 6GB state). Next:
+  live validation on Sean's go, then T1.5 (emergence targets).

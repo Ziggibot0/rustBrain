@@ -1,6 +1,6 @@
 # T1.4 — Two-timescale controller restructure (design + acceptance criteria)
 
-**Date:** 2026-12-31 · **Status:** DESIGN LOCKED, implementation in progress
+**Date:** 2026-12-31 (revised 2027-01-01) · **Status:** IMPLEMENTED — 28/28 tests green (debug + release builds), live-validation gate pending
 **Predecessor:** T1.3 (live-validated, thorough-fed, 542c143) · **Successor:** T1.5 (criticality targeting)
 **Basis:** PROJECT_THREAD.md death diagnosis (April) + RECON/findings_stabilization.md Q5 (redesign recipe,
 cited literature) + T1.1/T1.2/T1.3 structural bounds already live.
@@ -64,8 +64,16 @@ THRESHOLD_FLOOR)` + recovery lift), `reverb_boost` (tracks `mean_weight_est`), `
 by measured estimates). April's rule preserved: **braking must never inflate noise or input above seed.**
 
 **Recovery without a second loop:** April's `recovery_drive` EMA (a separate delayed state coupling to
-noise/input) is deleted. The recovery lift is derived from the *same* rate integrator:
-`recovery_lift = clamp(−I / 0.07, 0, 1)` — one integrator, one controlled variable, derived uses only.
+noise/input) is deleted. ~~The recovery lift is derived from the *same* rate integrator:
+`recovery_lift = clamp(−I / 0.07, 0, 1)` — one integrator, one controlled variable, derived uses only.~~
+**REVISED 2027-01-01 (caught by the §5 acceptance tests):** deriving the lift from the control integral
+conflicts with the §3.3 anti-windup — at the low bound the integral bleeds toward zero, erasing the lift
+exactly when the floor is pinned and the network is starved (burst/collapse test measured lift ≈ 0.16
+after 10,000 ticks of pinned silence, design assumed ≈ 0.9). The lift now lives in a **dedicated
+one-way accumulator** `RateLoop.recovery`: EMA of the deficit `clamp((target − rate)/target, 0, 1)`,
+α = 0.05 per sample (τ ≈ 2,000 ticks), updated every sample, sleep-bleeded. It is NOT a control loop —
+no setpoint, no actuator feedback, immune to actuator clamps. Astability kept: lift → 1 only
+asymptotically. See Addendum A.
 
 ### 3.2 Delay budget (the core inequality)
 
@@ -140,7 +148,9 @@ loops. Event-driven actuation removes the periodic excitation.
 ## 4. Deletions
 
 - `stability_profile()` + `StabilityProfile` struct (8 scheduled gains) — **deleted**.
-- `recovery_drive` EMA — **deleted** (recovery lift derived from the rate integrator).
+- `recovery_drive` EMA — **deleted** (recovery lift moved to the dedicated `RateLoop.recovery`
+  accumulator — see §3.1 revision and Addendum A; originally planned as a derived use of the rate
+  integrator, which the anti-windup conflict killed).
 - `firing_rate_integral` on `EquilibriumState` — **moved into `RateLoop`** (with explicit Ti + clamp).
 - Asymmetric measurement EMAs (fr 0.05/0.1, br 0.2/0.05) — **replaced** by symmetric α=0.2 windows.
 - `branch_pressure` / `growth_pressure` / `structural_pressure` as control inputs — **deleted**
@@ -191,8 +201,10 @@ does not modify.
 1. Branching ratio, edge growth, mean edge count no longer move any actuator (measured only).
 2. `ltd_boost`, `exploratory_scale`, `sampling_scale`, `reverb_scale` fixed at 1.0 / removed — noise,
    input, reverb, sampling cap are derived tracking values, not scheduled gains.
-3. Recovery lift comes from the rate integrator (τ = 2,400) instead of a dedicated EMA (τ ≈ 3,300) —
-   recovery is slightly faster and tied to the homeostatic loop.
+3. Recovery lift comes from a dedicated one-way accumulator (`RateLoop.recovery`, EMA of deficit,
+   τ ≈ 2,000) instead of April's `recovery_drive` EMA (τ ≈ 3,300) and instead of the originally
+   planned rate-integral derivation (Addendum A) — recovery is slightly faster, sleep-bleeded, and
+   immune to actuator clamps.
 4. Weight loop drives magnitude only; the LTP:LTD ratio is fixed at 5.0 (was adaptive 0.5–2.5×).
 5. Actuation is event-driven: between band crossings, threshold/LTP/LTD are frozen (derived tracking
    values still update every sample).
@@ -209,3 +221,40 @@ live-validated; that run needs Sean's OK (single-slot :8091 contention, 6GB stat
   is the failure mode that killed the T1.3 delegates.
 - Knobs: constants only (T1.1/T1.3 ParamMeta precedent), no config.json additions.
 - `tick()` untouched; blast radius = `equilibrium_update`, `EquilibriumState`, constants, tests.
+
+---
+
+## Addendum A — the recovery-lift conflict (found by the acceptance tests, 2027-01-01)
+
+**The conflict.** The original design (§3.1) derived the recovery lift from the rate loop's control
+integral (`lift = clamp(−I / 0.07, 0, 1)`), assuming sustained silence would wind I to ≈ −0.064 and
+hold the lift near 1. But §3.3's anti-windup (correct for the control integral) *bleeds* I toward zero
+while the floor is pinned at the low bound. The two design elements contradict: the anti-windup erases
+the lift exactly when it is needed most — floor at 0.01, network starved, drive about to collapse to
+the channel-noise floor.
+
+**Evidence.** `burst_then_collapse_recovers_drive_via_integrator` failed on first run: after 4 burst
+samples + 100 collapse samples (10,000 ticks), the floor pinned at 0.01 around t ≈ 7,700, and the
+remaining ~12 events each bled the integral (leak-only at the bound), decaying lift from ≈ 0.70 to
+≈ 0.16 — below the 0.2 acceptance threshold. The design trace had assumed accumulation continued at
+the bound.
+
+**Resolution.** The lift gets its own one-way accumulator, `RateLoop.recovery`:
+
+```
+deficit  = clamp((target_rate − rate_est) / target_rate, 0, 1)   // one-sided underfire severity
+recovery += (deficit − recovery) · 0.05                          // every sample, τ ≈ 2,000 ticks
+sleep:   recovery *= 0.65                                        // April's validated bleed
+lift      = clamp(recovery, 0, 1)
+```
+
+This is not a second control loop: no setpoint, no actuator feedback, no trigger — it is a derived
+tracking value in the same category as the window EMAs (updated every sample, cheap arithmetic). It
+is immune to actuator clamps by construction. Astability is preserved: deficit ≤ 1 and the EMA is
+contraction-mapping, so lift → 1 only asymptotically — recovery approaches the seed gap but never
+fully reaches it; the network keeps searching.
+
+**Lesson (for the ledger).** Two correct local mechanisms (anti-windup, lift-from-integral) can
+contradict globally when they share a state variable. The §5 acceptance tests caught it on first run
+before any live validation — the test-first gate doing exactly its job. When a design says "derived
+from X", verify X survives the other mechanisms acting on it.

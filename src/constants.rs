@@ -203,6 +203,68 @@ pub(crate) const THRESHOLD_FLOOR: f32 = 0.25;
 // per-neuron threshold scaling (replacing the hardcoded "16 edges" assumption).
 pub(crate) const MEAN_EC: f32 = 16.0;
 
+// ── T1.4: two-timescale controller (RECON/T1_4_two_timescale_design.md) ──
+// Design constants, not config.json knobs (§7: constants only, T1.1/T1.3
+// ParamMeta precedent). The fast layer (per-tick) is structurally bounded
+// by T1.1/T1.2/T1.3; these shape the slow event-driven layer: two
+// integrators (rate loop → threshold_floor, weight loop → plasticity
+// scale), actuator separation — branching, growth, and mean edge count
+// are measured, never actuated.
+/// Symmetric measurement-window EMA (α = 0.2 → τ ≈ 5 updates ≈ 500 ticks).
+/// Replaces April's asymmetric EMAs: speed moved from the integrator to
+/// the measurement (less phase lag — the two-timescale fix).
+pub(crate) const CTRL_MEASUREMENT_ALPHA: f32 = 0.2;
+/// Integral time constant Ti = 2,400 ticks = 4 × L (L ≈ 600 ticks total
+/// measurement delay: 100-tick sampling grid + 500-tick window EMA).
+/// Åström/Ziegler–Nichols: Ti ≥ 4L for delay-dominated loops.
+pub(crate) const CTRL_LOOP_TI: f32 = 2400.0;
+/// Per-event dt clamp (anti-chatter guard on the integral accumulation).
+pub(crate) const CTRL_DT_MAX: f32 = 1200.0;
+/// Minimum inter-event interval T_min = 300 ticks (anti-chatter / Zeno
+/// guard; event spacing never goes below this).
+pub(crate) const CTRL_MIN_EVENT_INTERVAL: u32 = 300;
+/// Rate-loop proportional gains — April's asymmetry KEPT (fast relief,
+/// slow push), now step-capped so the asymmetry only shapes transient
+/// approach speed (design §3.3).
+pub(crate) const CTRL_KP_UP: f32 = 0.02;
+pub(crate) const CTRL_KP_DOWN: f32 = 0.25;
+/// Per-event step cap δ_max on the threshold floor.
+pub(crate) const CTRL_STEP_MAX: f32 = 0.03;
+/// Rate-loop actuation band: |rate_est − target| ≤ 0.02 → floor freezes
+/// (the deadzone IS the hover window — astability framing).
+pub(crate) const CTRL_RATE_BAND: f32 = 0.02;
+/// Weight-loop actuation band (relative): |weight_est − target_w|/target_w ≤ 0.2.
+pub(crate) const CTRL_WEIGHT_BAND_REL: f32 = 0.2;
+/// Weight-loop proportional gain (KP_W) — symmetric.
+pub(crate) const CTRL_WEIGHT_KP: f32 = 0.5;
+/// Plasticity-scale actuator bounds (April's ltp_adj clamp, kept).
+pub(crate) const CTRL_PLASTICITY_MIN: f32 = 0.2;
+pub(crate) const CTRL_PLASTICITY_MAX: f32 = 3.0;
+/// Recovery accumulator: one-way underfire memory, NOT a control loop
+/// (no setpoint, no actuator feedback — a derived tracking value like
+/// the window EMAs). T1.4 tests caught a design conflict: the original
+/// plan derived the recovery lift from the rate integrator, but the
+/// low-bound anti-windup (correct for the control integral) bleeds that
+/// integral toward zero, erasing the lift exactly when the floor is
+/// pinned and the network is starved. Fix: the lift gets its own
+/// accumulator with its own time constant, immune to actuator clamps.
+/// lift = EMA(deficit), deficit = clamp((target − rate)/target, 0, 1):
+/// one-sided severity of underfiring. α = 0.05 per 100-tick sample
+/// (τ ≈ 2,000 ticks, same order as Ti). Astability kept: lift → 1 only
+/// asymptotically, so recovery approaches the seed gap but never fully
+/// reaches it. Sleep bleeds it toward zero (April's validated rule).
+pub(crate) const CTRL_RECOVERY_ALPHA: f32 = 0.05;
+/// Sleep recovery bleed (April: recovery_drive → 0 during NREM, α = 0.35).
+pub(crate) const CTRL_SLEEP_RECOVERY_BLEED: f32 = 0.35;
+/// April's validated sleep behavior, kept: NREM bleeds the rate integral
+/// toward zero and relaxes the floor toward the biological seed.
+pub(crate) const CTRL_SLEEP_INTEGRAL_BLEED: f32 = 0.8;
+pub(crate) const CTRL_SLEEP_FLOOR_DRIFT: f32 = 0.12;
+/// Integrator safety clamps (April's ±0.5 rate clamp kept; weight-loop
+/// clamp gives the scale saturation headroom: 1 − 0.5·(±1) − I ∈ [0.2, 3.0]).
+pub(crate) const CTRL_RATE_INTEGRATOR_CLAMP: f32 = 0.5;
+pub(crate) const CTRL_WEIGHT_INTEGRATOR_CLAMP: f32 = 2.0;
+
 // (Thalamic gating constants removed — energy conservation naturally
 // limits activation spread regardless of how many nodes are active.
 // Input always enters at full strength; physics decides what survives.)

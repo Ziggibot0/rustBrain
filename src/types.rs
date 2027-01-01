@@ -79,7 +79,43 @@ pub(crate) struct EdgeHeader {
 
 const _: () = assert!(size_of::<EdgeHeader>() == EDGE_HEADER_SIZE);
 
-// ── Equilibrium state ─────────────────────────────────────────────────
+// ── Equilibrium state (T1.4: two-timescale controller) ───────────────
+//
+// The fast layer (per tick) is structurally bounded: T1.1 drive cap, T1.2
+// three-factor plasticity, T1.3 WTA floor + input normalization +
+// multiplicative LTD. This is the slow layer: two event-driven
+// integrators, one per controlled variable, plus symmetric window
+// estimates. Measured quantities (branching ratio, edge growth, mean
+// edge count) never drive actuators — T1.5 may target them.
+
+/// T1.4 rate loop — the only homeostatic integrator.
+/// Controlled variable: firing rate. Actuator: threshold_floor.
+/// The integral is PURELY the control integral (anti-windup clamped at
+/// both bounds). The recovery lift is NOT derived from it: T1.4 tests
+/// caught that the low-bound anti-windup bleeds the integral toward
+/// zero, erasing the lift exactly when the floor is pinned and the
+/// network is starved. The lift lives in `recovery` below — a one-way
+/// underfire accumulator (EMA of deficit), not a control loop.
+pub(crate) struct RateLoop {
+    /// Leaky integral of the soft rate error (units: firing-rate error).
+    /// Event-spacing invariant: I → e for any event spacing ≪ Ti.
+    pub(crate) integral: f32,
+    /// One-way recovery accumulator: EMA of the underfire deficit
+    /// clamp((target − rate)/target, 0, 1). Drives the recovery lift
+    /// (drive floor → seed gap). Immune to actuator clamps; bleeds
+    /// toward zero during sleep (April's validated rule).
+    pub(crate) recovery: f32,
+    /// Tick of the last actuation event (dt anchor + T_min dwell guard).
+    pub(crate) last_update_tick: u32,
+}
+
+/// T1.4 weight loop — the only plasticity integrator.
+/// Controlled variable: signed mean weight. Actuator: plasticity scale
+/// (→ ltp_rate; ltd_rate = ltp / LTP_LTD_RATIO, fixed BCM-style ratio).
+pub(crate) struct WeightLoop {
+    pub(crate) integral: f32,
+    pub(crate) last_update_tick: u32,
+}
 
 pub(crate) struct EquilibriumState {
     pub(crate) smoothed_firing_rate: f32,
@@ -87,14 +123,8 @@ pub(crate) struct EquilibriumState {
     pub(crate) smoothed_edge_growth: f32,
     pub(crate) smoothed_mean_weight: f32,
     pub(crate) smoothed_signed_weight: f32,
-    /// Leaky integral of firing-rate error (TNF-α / BDNF synaptic scaling).
-    /// Accumulates sustained silence to push threshold beyond proportional
-    /// controller saturation. Decays to prevent windup.
-    pub(crate) firing_rate_integral: f32,
-    /// Slow wake-gated recovery signal for exploratory and sensory drive.
-    /// Lets silence restore background/input drive without forcing recurrent
-    /// branch control to loosen at the same time.
-    pub(crate) recovery_drive: f32,
+    pub(crate) rate_loop: RateLoop,
+    pub(crate) weight_loop: WeightLoop,
 }
 
 impl EquilibriumState {
@@ -105,8 +135,8 @@ impl EquilibriumState {
             smoothed_edge_growth: TARGET_EDGE_GROWTH_PER_SPIKE,
             smoothed_mean_weight: TARGET_MEAN_WEIGHT,
             smoothed_signed_weight: TARGET_MEAN_WEIGHT,
-            firing_rate_integral: 0.0,
-            recovery_drive: 0.0,
+            rate_loop: RateLoop { integral: 0.0, recovery: 0.0, last_update_tick: 0 },
+            weight_loop: WeightLoop { integral: 0.0, last_update_tick: 0 },
         }
     }
 }
