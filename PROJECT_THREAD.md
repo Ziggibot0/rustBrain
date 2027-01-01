@@ -133,7 +133,25 @@
    T1.3's healing-mechanism interpretation holds. HONEST CAVEATS: (1) throughput anomaly — 9.8
    sent/s vs T1.3's ~47.6, ~22 ticks/s vs T1.3's ~1,560 (70x); cause unidentified (hypotheses:
    machine contention with the LLM endpoint, page-cache/IO on the larger arena); it suppressed
-   sleep-trigger COUNT (2 vs 105 — pressure accrues per tick), not sleep health. (2) Post-
+   sleep-trigger COUNT (2 vs 105 — pressure accrues per tick), not sleep health.
+   [CORRECTED 2027-01-01 same-day, Juniper — the "70x" figure, the "1,560 ticks/s" figure, and
+   the "pressure accrues per tick / suppressed trigger count" framing are WRONG and retracted.
+   Accurate re-analysis: tick rate is WORKLOAD-dependent, not run-constant — T1.4 feed phase ran
+   ~9.8 ticks/s (49,999 ticks / 5,125 s) while its idle phase ran ~151 ticks/s (72,541 ticks /
+   480 s). T1.3's archived log spans 17:23:43→19:00:37Z (5,814 s, avg 429.7 ticks/s — the
+   "1,560/s" divided its 2.50M-tick span by a wrong ~1,600 s duration): ~777k feed-phase ticks +
+   ~1.72M post-feed ticks because the process was LEFT RUNNING ~77 min after its feed. Feed-phase
+   throughput: T1.3 ~31–42 sent/s across a GROWING 15k→53k-node network vs T1.4's 9.76 sent/s
+   entirely in the 53k→60k-node regime — 3–4x, not 70x; leading hypothesis active-set-size
+   scaling (per-sentence work ∝ active set), machine contention unmeasured. Sleep cycles 2 vs 105:
+   explained by run DURATION + the rx-empty gate (main.rs:712–722 — sleep only fires when the
+   input queue is drained), not tick rate: T1.3's post-feed hours let pressure re-accumulate to
+   the 50.0 threshold repeatedly; T1.4's driver gave only 8 min idle. Both T1.4 cycles were
+   SYNAPTIC-LOAD triggers — cycle 1 released at feed end with pressure 11,590 (accumulated during
+   the feed, gate-blocked), cycle 2 at idle tick 193,828,496 = 45,539 ticks after feed end
+   (pressure 50.1); the decision log's "buffer-triggered post-wake" is also wrong, corrected
+   there. Pressure model VERIFIED both runs: T1.4 5.82M LTP × 0.002 = 11,641 ≈ 11,590 observed;
+   T1.3 5.53M × 0.002 = 11,064.] (2) Post-
    consolidation idle quiescence (fired=0 ~70k ticks) with controller actuators saturated — T1.3
    shows the IDENTICAL behavior (tail 88% zero-fired, longest run 239 samples, 75 runs ≥20
    samples mid-feed), so inherited, NOT a T1.4 regression; the quiescence lives in neuron
@@ -354,3 +372,16 @@
   known JSONL sleeping-field under-report. Verdict: T1.4 complete and proven; next T1.5
   (measurable emergence targets). Artifacts: run_live/t14_driver.log, t14_analysis.txt,
   t14_live_run.log, logs/brain_20270101_020913.jsonl; T1.3 artifacts archived to logs_t13_archive/.
+- 2027-01-01 (Juniper): **CORRECTION to the T1.4 live-validation entry above — two claims
+  retracted.** (1) "70x ticks/s slower than T1.3" and "suppressed sleep-trigger count (pressure
+  accrues per tick)" are WRONG: tick rate is workload-dependent (T1.4 feed ~9.8 ticks/s, idle
+  ~151 ticks/s), and T1.3's 2.50M-tick span includes ~1.72M post-feed ticks from a process left
+  running ~77 min (17:23:43→19:00:37Z, avg 429.7 ticks/s — the "1,560/s" used a wrong duration).
+  Feed-phase throughput is 3–4x slower (31–42 sent/s growing-network vs 9.76 sent/s
+  large-network-fixed), not 70x; sleep cycles 2 vs 105 is run-duration + the rx-empty gate
+  (main.rs:712–722), not tick rate. Full corrected analysis in item 5 caveat (1). (2) "buffer-
+  triggered post-wake" for sleep cycle 2 is WRONG: both cycles were SYNAPTIC-LOAD triggers
+  (pressure ≥ 50.0 with rx drained); cycle 2 fired at idle tick 193,828,496 — 45,539 ticks
+  (≈35 min) after feed end, not immediately post-wake. Pressure model verified: LTP×0.002 ≈
+  observed pressure in both runs (T1.4: 11,641 calc vs 11,590 obs; T1.3: 11,064 calc). The PASS
+  verdict itself is unaffected — every acceptance marker stands on independently measured values.
