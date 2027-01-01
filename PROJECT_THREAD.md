@@ -172,6 +172,14 @@
    proof that σ is not actuated); caden_t15.exe deployed to run_live/. Two design-doc claims
    corrected same day (active_set_recurrence NOT dead — exact-set recurrence, legitimately ~0;
    mean_edge_count was already emitted). Next: Part B probe harness → baseline run → C gate.**
+   **Baseline run 01-01 (run_live/T1_5_BASELINE.md): Part A PASS (σ live in JSONL: 5,854 non-zero
+   samples; idle σ ~0.56–0.72 subcritical). Part B: held-out next-word = 0.0 across hit@1/5/10,
+   MRR, stability (75×2 probes, seed 20270101); timing diagnostic shows isolated input produces
+   no response (single send) or prefix self-activation only (repeated sends, 'but'/'begin' from
+   the prefix itself at soma ~0.5, decay <10s) — never the target. Quiescence gap confirmed:
+   8.9% firing under feed vs ~0% isolated. C GATE TRIGGERED: minimal hover loop justified by
+   data. Next: C design (one bounded deadband integrator, one actuator, slower timescale,
+   April rule inviolate) → implement → re-measure with the same harness.**
 7. [ ] T0 push (after #1), then pick T2 (limbic daemon) or T3 (forkable memory) as the product
    face of T1.
 
@@ -410,3 +418,19 @@
   genuinely missing. Release build clean; caden_t15.exe deployed to run_live/. Remaining for
   Part A acceptance: non-zero fields in a live run (comes with the baseline run). Next: Part B
   probe harness (held-out next-word + recall-recovery), then baseline run, then C gate.
+- 2027-01-01 (Juniper): **T1.5 baseline run — Part A PASS, Part B zero-signal, C gate
+  TRIGGERED.** Built `run_live/probe_nextword.py` + `t15_baseline_driver.py` (holdout = GE
+  tail + books 9–377, never fed in the recorded T1.3/T1.4 runs; April-era caveat recorded).
+  Ran caden_t15.exe on the post-T1.4 network: 75 held-out sentences × 2 passes (seed
+  20270101). **Part A acceptance met**: smoothed_branching_ratio non-zero in 5,854/7,031
+  samples (idle σ ~0.56–0.72, subcritical vs 1.0); window_fired non-zero 1,466; edge_growth
+  non-zero 5,854. **Part B: 0.0 on every metric** (hard/soft hit@1/5/10, MRR, stability;
+  mean context size 2.3). Timing diagnostic: single prefix → nothing observable in 30s;
+  5× back-to-back → fast strong response but it is the PREFIX'S OWN WORDS ('but' 0.50,
+  'begin' 0.49 from the test prefix; 'do' 0.98), decaying to empty in ~10s — self-activation,
+  not next-word prediction; target never surfaced. Verdict: quiescence gap is the dominant
+  fact (8.9% firing under continuous feed vs ~0% isolated); the pre-registered C gate
+  ("σ outside data-derived window → build minimal hover loop") is TRIGGERED. Recall-recovery
+  probe deferred to a dedicated run (sleep needs ~25k LTPs; probe-only run can't reach it).
+  Full record: run_live/T1_5_BASELINE.md; harness protocol in design doc §B as-built; gate
+  verdict in §C. Next: C design → implement → re-measure with the same harness.

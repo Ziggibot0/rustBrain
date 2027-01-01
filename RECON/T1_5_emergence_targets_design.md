@@ -121,6 +121,14 @@ All from run_live/OBSERVATIONS.md + source verification (2027-01-01):
 - **Decision gate**: after a baseline run with A+B, if σ or mean_ec drifts outside a
   data-derived window, add the minimal hover loop. If the baseline already hovers, C stays
   unbuilt and T1.5 closes as a measurement milestone.
+- **Gate verdict (2027-01-01 baseline, run_live/T1_5_BASELINE.md): TRIGGERED — build C.**
+  Data: idle σ ~0.56–0.72 (subcritical vs 1.0), idle firing ~0% under isolated input vs 8.9%
+  under continuous feed (T1.4); held-out next-word probes scored 0.0 across hit@1/5/10, MRR
+  and stability (75×2, seed 20270101) — isolated input produces either no observable response
+  (single send, 30s) or prefix self-activation only (repeated sends, decay <10s), never the
+  target word. The network does not maintain activation from isolated input; that is the
+  quiescence gap C exists to address. Part A acceptance (σ fields live in JSONL) PASSED in
+  the same run.
 - The loop, if built: ONE bounded integrator with a deadband (the window), ONE actuator,
   timescale strictly slower than T1.4's rate/weight loops (three-timescale separation),
   event-driven updates (Tabuada 2007), and the April rule inviolate: braking/hover actuation
