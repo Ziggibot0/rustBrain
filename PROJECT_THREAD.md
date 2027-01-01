@@ -104,7 +104,8 @@
    fires (105 consolidation cycles), LTD>LTP is the healing mechanism not a death signal, and the
    inhibitory drift fully recovers (mean_weight -0.045 → +0.028, held through idle). See decision log.
    Next: T1.4.
-5. [x] T1.4 — DONE 2027-01-01 (unit-level): two-timescale controller restructure IMPLEMENTED.
+5. [x] T1.4 — DONE 2027-01-01 (unit-level + LIVE-VALIDATED): two-timescale controller restructure
+   IMPLEMENTED and proven on the live December network.
    Design doc RECON/T1_4_two_timescale_design.md (locked 12-31, revised 01-01 — Addendum A).
    `stability_profile` + `StabilityProfile` DELETED; two event-driven integrators only (rate loop →
    threshold_floor, weight loop → plasticity scale), symmetric window EMAs (α=0.2, τ≈500) replace
@@ -117,9 +118,29 @@
    caught by tests and fixed** (Addendum A): recovery lift originally derived from the rate
    integrator — the low-bound anti-windup bleeds that integral to zero, erasing the lift exactly
    when the floor is pinned; lift moved to a dedicated one-way accumulator (`RateLoop.recovery`,
-   EMA of deficit, τ≈2,000, sleep-bleeded — not a control loop). NOT yet live-validated: the
-   T1.3 live-validation protocol (thorough feed + sleep) is the gate, needs Sean's OK (:8091
-   single-slot contention, 6GB state). Next: live validation on Sean's go → then T1.5.
+   EMA of deficit, τ≈2,000, sleep-bleeded — not a control loop).
+   **LIVE-VALIDATED 2027-01-01** (thorough-feed protocol, Sean's OK): T1.4 release binary on the
+   post-T1.3 December state (53,470 nodes / 19.1M edge slots restored), 50,000 sentences fed,
+   0 dropped, 8-min idle. PASS on every acceptance marker: mean_weight stable 0.0244→0.0272
+   through the feed then 0.0320 after SHY (no drift, no collapse); no avalanche (peak fired 7,599
+   = 12.6% of nodes, bounded); sleep machinery healthy — 2 full consolidation cycles (2,501 ticks
+   each; load-triggered @ pressure 11,590 + buffer-triggered post-wake), 2,042 sequences replayed,
+   1.93M weak edges SHY-pruned; controller actuators behaved per design (floor 0.25→0.755 under
+   load, →0.010 min in silence; recovery accumulator lifted drive to max seed — input_strength
+   pinned 1.0 through starvation, the Addendum-A fix working live; 48 floor-change samples/1,280
+   = event-driven, no limit cycling); 0 evictions (23.9M/500M slots). LTD:LTP window ratio 491:1
+   (vs T1.3's 177:1) but cumulative ltp_rate 0.0324 > ltd_rate 0.0065 and mean_weight healthy —
+   T1.3's healing-mechanism interpretation holds. HONEST CAVEATS: (1) throughput anomaly — 9.8
+   sent/s vs T1.3's ~47.6, ~22 ticks/s vs T1.3's ~1,560 (70x); cause unidentified (hypotheses:
+   machine contention with the LLM endpoint, page-cache/IO on the larger arena); it suppressed
+   sleep-trigger COUNT (2 vs 105 — pressure accrues per tick), not sleep health. (2) Post-
+   consolidation idle quiescence (fired=0 ~70k ticks) with controller actuators saturated — T1.3
+   shows the IDENTICAL behavior (tail 88% zero-fired, longest run 239 samples, 75 runs ≥20
+   samples mid-feed), so inherited, NOT a T1.4 regression; the quiescence lives in neuron
+   dynamics/active-set entry, outside controller authority — this is exactly T1.5's "recall
+   recovered after replay/sleep" + "firing rate 5–10% band" territory. (3) JSONL sleeping-field
+   under-report persists (2 flagged samples vs stdout's 2 cycles) — known gap, stdout authoritative.
+   Next: T1.5.
 6. [ ] T1.5 — define measurable emergence targets (the credit milestones): next-word stability on
    held-out corpus sentences, σ ≈ 1 criticality (branching-ratio estimator), recall recovered
    after replay/sleep, firing rate in 5–10% band. Numbers here = the preprint (T4).
@@ -318,3 +339,18 @@
   perturbation). Build clean debug + release on GNU toolchain. NOT live-validated yet — the
   thorough-feed protocol is the gate and needs Sean's OK (:8091 contention, 6GB state). Next:
   live validation on Sean's go, then T1.5 (emergence targets).
+- 2027-01-01 (Juniper): **T1.4 LIVE-VALIDATED — PASS.** Sean's OK given 20:53 EST; ran the
+  thorough-feed protocol (run_live/t14_live_driver.py, new driver this session): T1.4 release
+  binary on the post-T1.3 December state, 50k sentences, 0 dropped, 8-min idle, auto-analysis.
+  Every acceptance marker green: no drift (mean_weight 0.0244→0.0272 feed, 0.0320 post-SHY), no
+  avalanche (peak 12.6% of nodes), sleep machinery healthy (2 full cycles, 2,042 sequences
+  replayed, 1.93M edges SHY-pruned), controller actuators per design (floor band-driven 0.25→
+  0.755→0.010; recovery accumulator lifted drive to max seed through starvation — the Addendum-A
+  fix proven live; event-driven actuation, no limit cycling). Three honest caveats recorded in
+  item 5: throughput/tick-rate anomaly vs T1.3 (70x ticks/s — cause unidentified, suppressed
+  sleep-trigger count not sleep health), post-consolidation idle quiescence (PROVEN inherited —
+  T1.3's archived log shows identical behavior, 88% zero-fired tail; it lives in neuron dynamics,
+  outside controller authority, and is exactly T1.5's recall/criticality territory), and the
+  known JSONL sleeping-field under-report. Verdict: T1.4 complete and proven; next T1.5
+  (measurable emergence targets). Artifacts: run_live/t14_driver.log, t14_analysis.txt,
+  t14_live_run.log, logs/brain_20270101_020913.jsonl; T1.3 artifacts archived to logs_t13_archive/.
