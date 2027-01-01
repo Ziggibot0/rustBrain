@@ -100,6 +100,21 @@ All from run_live/OBSERVATIONS.md + source verification (2027-01-01):
 - **Band stats**: firing_rate time-in-band, feed vs idle, per run.
 - **Acceptance**: harness runs end-to-end in run_live isolation, emits a scores JSON next to
   OBSERVATIONS.jsonl, reproducible from the same brain.bin + probe list.
+- **As-built record (2027-01-01)**: `run_live/probe_nextword.py` + `t15_baseline_driver.py`.
+  Holdout policy: T1.3 and T1.4 feeds (feed_log.txt / feed_log_t13.txt) both covered books
+  1–8 alphabetically and stopped at exactly 50,000 sentences mid-GreatExpectations (+3,255),
+  so holdout = GreatExpectations tail + books 9–377. CAVEAT recorded in the harness: coverage
+  of pre-December (April-era) feeds is not verifiable from logs at hand — holdout status is
+  relative to the recorded T1.3/T1.4 feeds only. Protocol: 75 sentences × 2 passes, seed
+  20270101, prefix = all words but last, target never sent; POST /api/probe → poll
+  /api/context 6s @ 0.7s → last snapshot scored (hard exact + soft alnum-normalized rank,
+  hit@1/5/10, MRR); stability = top-5 Jaccard between passes. Residual-activity contamination
+  across probes (3s gap) is a known caveat — first baseline, not a clean-room measurement.
+  **Scope decision**: recall-recovery probe (pre/post sleep) deferred to a dedicated run —
+  sleep needs ~25k LTP events (pressure ≥ 50.0 at 0.002/LTP), which a probe-only run won't
+  accumulate; forcing it would mean a full feed (~85 min) and would contaminate the holdout.
+  Baseline run: first numbers from the post-T1.4 network, plus Part A acceptance (σ fields
+  non-zero in the diag JSONL).
 
 ### C. Hover mechanism (CONDITIONAL — gated on A+B data, never built speculatively)
 
