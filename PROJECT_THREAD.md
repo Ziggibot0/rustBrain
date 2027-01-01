@@ -179,7 +179,9 @@
    the prefix itself at soma ~0.5, decay <10s) — never the target. Quiescence gap confirmed:
    8.9% firing under feed vs ~0% isolated. C GATE TRIGGERED: minimal hover loop justified by
    data. Next: C design (one bounded deadband integrator, one actuator, slower timescale,
-   April rule inviolate) → implement → re-measure with the same harness.**
+   April rule inviolate) → implement → re-measure with the same harness.** Infra note 01-01:
+   external-SSD snapshot/reflash workflow PARKED until first snapshot-worthy experiment
+   (decision log 01-01).
 7. [ ] T0 push (after #1), then pick T2 (limbic daemon) or T3 (forkable memory) as the product
    face of T1.
 
@@ -434,3 +436,19 @@
   probe deferred to a dedicated run (sleep needs ~25k LTPs; probe-only run can't reach it).
   Full record: run_live/T1_5_BASELINE.md; harness protocol in design doc §B as-built; gate
   verdict in §C. Next: C design → implement → re-measure with the same harness.
+- 2027-01-01 (Juniper): **RAM footprint measured; external-SSD option parked (Sean 01-01).**
+  Booted caden_t15.exe on the full 12 GB state (brain.bin 5.96 GB + edges.bin 6.0 GB), idle:
+  private RAM ~28 MB, working set ~300–345 MB — the bulk is file-backed mmap pages (evictable,
+  re-readable from disk). Confirms the paper's storage-as-memory / laptop-class claim in
+  practice: the arena is lazy-paged on-disk; private footprint stays tiny; working set grows
+  only with touched pages. Sean floated an external SSD as "the brain on a stick": flash the
+  whole brain to it, run it through a VM, reflash/snapshot as needed. VERDICT (Sean accepted):
+  does NOT help the immediate next step — the C-era hover loop is code+CPU work on the internal
+  disk, and an SSD would not speed up the mmap'd brain (bottleneck = random-touch latency, not
+  storage). OPTION PARKED FOR LATER, trigger = first snapshot-worthy experiment: snapshot-per-run
+  (~12 GB/image; C: was 84% full / 159 GB free on 01-01), rollback safety for state-mutating
+  hover-loop cycles, parallel brain farms, cold archive of past selves. Nonorthodox SSD-compute
+  notes (verified 01-01): computational storage drives (ScaleFlux CSD = 8-core ARM + compute
+  engines in the controller ASIC; Samsung SmartSSD = FPGA) compute in the IO path; TCAM-SSD =
+  search inside the NAND arrays (research); CXL compute storage (WIO) = WASM actors over a
+  coherent memory region. Only relevant if edge-scan/aggregation work is ever pushed to the drive.
