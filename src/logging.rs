@@ -67,6 +67,12 @@ pub(crate) struct DiagSnapshot {
     pub(crate) ltd_rate: f32,
     pub(crate) noise_amp: f32,
     pub(crate) input_strength: f32,
+    // ── T1.5 measurement layer: equilibrium observables (MEASURED, never actuate) ─
+    // Copied from EquilibriumState by the caller (apply_sample_telemetry). These are
+    // the branching-ratio / edge-growth signals physics.rs computes every equilibrium
+    // update but never emitted until T1.5. Zero on paths that don't set them (boot).
+    pub(crate) smoothed_branching_ratio: f32,
+    pub(crate) smoothed_edge_growth: f32,
 
     // ── Soma distribution of active neurons ─────────────────────────
     pub(crate) soma_min: f32,
@@ -163,6 +169,14 @@ pub(crate) struct LogEntry {
     pub(crate) ltd_rate: f32,
     pub(crate) noise_amp: f32,
     pub(crate) input_strength: f32,
+    // ── T1.5 measurement layer (emitted, never actuate) ────────────────
+    /// EMA-smoothed branching ratio σ (window wakeups/fired, physics.rs equilibrium update).
+    pub(crate) smoothed_branching_ratio: f32,
+    /// EMA-smoothed edge growth rate (new_edges per fired, physics.rs).
+    pub(crate) smoothed_edge_growth: f32,
+    /// Whole-window firing-event count — the denominator of the raw σ estimate
+    /// (σ_raw = wakeups / window_fired). Distinct from fired_count (per-neuron, 100-tick).
+    pub(crate) window_fired: u64,
     pub(crate) sleeping: bool,
     pub(crate) replay_candidates: u32,
     pub(crate) replay_replayed: u32,
@@ -323,6 +337,9 @@ impl DiagLogger {
             ltd_rate: diag.ltd_rate,
             noise_amp: diag.noise_amp,
             input_strength: diag.input_strength,
+            smoothed_branching_ratio: diag.smoothed_branching_ratio,
+            smoothed_edge_growth: diag.smoothed_edge_growth,
+            window_fired: diag.window.fired,
             sleeping: diag.sleeping,
             replay_candidates: diag.replay_candidates,
             replay_replayed: diag.replay_replayed,
@@ -332,5 +349,37 @@ impl DiagLogger {
             replay_plasticity_delta: diag.replay_plasticity_delta,
             detail,
         }
+    }
+}
+
+#[cfg(test)]
+mod t15_tests {
+    use super::*;
+
+    /// T1.5 Part A: the measurement layer must reach the JSONL. σ, edge growth and
+    /// the window firing denominator are emitted verbatim from the snapshot.
+    #[test]
+    fn entry_from_diag_emits_t15_measurement_fields() {
+        let mut diag = DiagSnapshot::default();
+        diag.smoothed_branching_ratio = 0.87;
+        diag.smoothed_edge_growth = 0.12;
+        diag.window.fired = 4242;
+        let entry = DiagLogger::entry_from_diag(&diag, "sample", None);
+        assert!((entry.smoothed_branching_ratio - 0.87).abs() < 1e-6);
+        assert!((entry.smoothed_edge_growth - 0.12).abs() < 1e-6);
+        assert_eq!(entry.window_fired, 4242);
+        let json = serde_json::to_string(&entry).unwrap();
+        assert!(json.contains("\"smoothed_branching_ratio\""));
+        assert!(json.contains("\"smoothed_edge_growth\""));
+        assert!(json.contains("\"window_fired\":4242"));
+    }
+
+    /// Regression guard: build_diag leaves the T1.5 fields at zero — they are only
+    /// ever filled by apply_sample_telemetry from EquilibriumState at sample time.
+    #[test]
+    fn default_diag_snapshot_t15_fields_are_zero() {
+        let diag = DiagSnapshot::default();
+        assert_eq!(diag.smoothed_branching_ratio, 0.0);
+        assert_eq!(diag.smoothed_edge_growth, 0.0);
     }
 }

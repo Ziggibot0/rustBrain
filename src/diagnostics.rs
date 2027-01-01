@@ -180,6 +180,10 @@ pub(crate) unsafe fn build_diag(
         ltd_rate: cfg().ltd_rate(),
         noise_amp: cfg().noise_amp(),
         input_strength: cfg().input_strength(),
+        // T1.5 measurement layer: zero here; copied from EquilibriumState by
+        // apply_sample_telemetry (main.rs) at every sample event. MEASURED only.
+        smoothed_branching_ratio: 0.0,
+        smoothed_edge_growth: 0.0,
         soma_min,
         soma_max,
         soma_p90,
@@ -205,12 +209,13 @@ pub(crate) unsafe fn build_context(node_ptr: *mut Node, node_count: usize,
 
     active_words.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.1.cmp(&b.1)));
 
-    active_words.iter().take(12).map(|&(idx, recency, _)| {
+    active_words.iter().take(12).map(|&(idx, recency, soma)| {
         let n = &*node_ptr.add(idx);
         let text = node_text(n);
         ContextEntry {
             text: text.trim_start_matches("w:").trim().to_string(),
             recency,
+            soma,
         }
     }).collect()
 }

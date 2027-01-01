@@ -387,13 +387,26 @@ pub(crate) struct InputPayload {
     pub(crate) sentence: String,
 }
 
+#[cfg(test)]
+mod t15_tests {
+    use super::*;
+
+    /// The /api/probe harness sends {"text": ...} — the serde alias on InputPayload
+    /// must accept it (probe reuses the input path; see routes.rs).
+    #[test]
+    fn input_payload_accepts_text_alias() {
+        let p: InputPayload = serde_json::from_str(r#"{"text":"hello world"}"#).unwrap();
+        assert_eq!(p.sentence, "hello world");
+    }
+}
+
 // Internal channel message: text-only in the reduced emergence core.
 pub(crate) enum SensoryInput {
     Text(InputPayload),
 }
 
 #[derive(Serialize, Clone)]
-pub(crate) struct ContextEntry { pub(crate) text: String, pub(crate) recency: u32 }
+pub(crate) struct ContextEntry { pub(crate) text: String, pub(crate) recency: u32, pub(crate) soma: f32 }
 
 #[derive(Serialize)]
 pub(crate) struct ContextOutput {

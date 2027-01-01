@@ -187,7 +187,7 @@ async fn main() -> io::Result<()> {
             });
         let mut last_log_tick: u32 = 0;
 
-        let apply_sample_telemetry = |diag: &mut DiagSnapshot, window: &WindowStats, active_hash_counts: &HashMap<u64, u32>| {
+        let apply_sample_telemetry = |diag: &mut DiagSnapshot, window: &WindowStats, active_hash_counts: &HashMap<u64, u32>, eq_state: &EquilibriumState| {
             diag.window = window.clone();
             let drift_mean = if diag.window.embedding_drift_events > 0 {
                 (diag.window.embedding_drift_total / diag.window.embedding_drift_events as f64) as f32
@@ -200,6 +200,10 @@ async fn main() -> io::Result<()> {
             } else {
                 0
             };
+            // T1.5 measurement layer: copy the equilibrium observables. Read-only —
+            // nothing here (or anywhere in T1.5 Part A) actuates these signals.
+            diag.smoothed_branching_ratio = eq_state.smoothed_branching_ratio;
+            diag.smoothed_edge_growth = eq_state.smoothed_edge_growth;
         };
 
         let remember_active_hash = |hash: u64, active_hash_window: &mut VecDeque<u64>, active_hash_counts: &mut HashMap<u64, u32>| {
@@ -266,7 +270,7 @@ async fn main() -> io::Result<()> {
                 arena.feature_index.len(), rx.len(), &neuro, false,
                 &arena.region_index,
             ) };
-            apply_sample_telemetry(&mut boot_diag, &WindowStats::default(), &active_hash_counts);
+            apply_sample_telemetry(&mut boot_diag, &WindowStats::default(), &active_hash_counts, &eq_state);
             let mut entry = DiagLogger::entry_from_diag(&boot_diag, "boot",
                 Some(format!("fresh={fresh_brain}, nodes={}", arena.count)));
             entry.sleep_pressure = sleep_pressure;
@@ -290,7 +294,7 @@ async fn main() -> io::Result<()> {
                     &arena.region_index,
                 ) };
                 diag.sleep_pressure = sleep_pressure;
-                apply_sample_telemetry(&mut diag, &window_stats, &active_hash_counts);
+                apply_sample_telemetry(&mut diag, &window_stats, &active_hash_counts, &eq_state);
                 let (replay_candidates, replay_diversity, replay_overlap, replay_novelty) =
                     replay_buffer_metrics(&replay_buffer, &last_sleep_replay_hashes);
                 diag.replay_candidates = replay_candidates;
@@ -325,7 +329,7 @@ async fn main() -> io::Result<()> {
                         arena.feature_index.len(), rx.len(), &neuro, false,
                         &arena.region_index,
                     ) };
-                    apply_sample_telemetry(&mut post_diag, &window_stats, &active_hash_counts);
+                    apply_sample_telemetry(&mut post_diag, &window_stats, &active_hash_counts, &eq_state);
                     let replay_hash_set: HashSet<u64> = replay_summary.replay_hashes.iter().copied().collect();
                     let replay_novelty = if replay_hash_set.is_empty() {
                         0.0
@@ -665,7 +669,7 @@ async fn main() -> io::Result<()> {
                         &arena.region_index,
                     ) };
                     diag.sleep_pressure = sleep_pressure;
-                    apply_sample_telemetry(&mut diag, &window_stats, &active_hash_counts);
+                    apply_sample_telemetry(&mut diag, &window_stats, &active_hash_counts, &eq_state);
                     let entry = DiagLogger::entry_from_diag(&diag, "sample", None);
                     diag_logger.write(&entry);
                     remember_active_hash(diag.active_set_hash, &mut active_hash_window, &mut active_hash_counts);

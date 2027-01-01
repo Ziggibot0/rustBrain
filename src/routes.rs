@@ -44,6 +44,34 @@ pub(crate) fn build_router(
                 }
             }
         }))
+        .route("/api/probe", post({
+            let tx = tx.clone();
+            let shared_tick = shared_tick.clone();
+            move |Json(payload): Json<InputPayload>| {
+                let tx = tx.clone();
+                let shared_tick = shared_tick.clone();
+                async move {
+                    // T1.5 held-out probe: the prefix goes through the normal input
+                    // path — the only input path that exists (zero physics change).
+                    // Caveat (documented in RECON/T1_5 design doc): re-sending a
+                    // prefix LTP-strengthens edges among its OWN words; the target
+                    // next word is never sent, so the prediction itself stays honest.
+                    // Harness protocol: POST prefix -> poll /api/context (now with
+                    // per-entry soma) for a fixed dwell -> score top-k vs chance.
+                    match tx.try_send(SensoryInput::Text(payload)) {
+                        Ok(()) => Json(serde_json::json!({
+                            "status": "ok",
+                            "tick": shared_tick.load(std::sync::atomic::Ordering::Relaxed),
+                            "poll": "/api/context",
+                        })),
+                        Err(err) => Json(serde_json::json!({
+                            "status": "error",
+                            "message": err.to_string(),
+                        })),
+                    }
+                }
+            }
+        }))
         .route("/api/books", get(|| async { Json(list_cleaned_books()) }))
         .route("/api/book/:name", get(|AxumPath(name): AxumPath<String>| async move {
             let sentences = read_book_sentences(&name);

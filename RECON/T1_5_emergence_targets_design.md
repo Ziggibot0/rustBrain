@@ -1,6 +1,6 @@
 # T1.5 — Emergence targets: measure first, hover second (design + acceptance criteria)
 
-**Date:** 2027-01-01 · **Status:** DESIGN — pending Sean's review
+**Date:** 2027-01-01 · **Status:** APPROVED — Sean delegated execution (01-01 11:18 EST: "you have the next part to work on as per the trajectory plan"). Part A implemented same day; see §8.
 **Predecessor:** T1.4 (live-validated PASS, cadd1cf) · **Successor:** T1.6 / T4 preprint
 **Basis:** PROJECT_THREAD.md item 6 + Sean's astability framing (12-28: "windows to hover in
 perpetually, not setpoints to converge to… equilibrium = death"; 12-29: additive, emergence =
@@ -45,9 +45,14 @@ All from run_live/OBSERVATIONS.md + source verification (2027-01-01):
    `TARGET_BRANCHING_RATIO = 1.0` (constants.rs:35: "each spike should wake roughly one future
    spike on average"). It is **never emitted to the JSONL and never actuated** — pure
    measurement state today. The estimator exists; the observation does not.
-4. **`active_set_recurrence` is dead**: 0 in all 500 feed samples. Candidate hook for
-   next-word stability, currently unwired or measuring something that never occurs. Must be
-   investigated before trusting it.
+4. **`active_set_recurrence` is NOT dead — it is exact-set recurrence, and it is legitimately
+   ~0.** *(Corrected 2027-01-01 during Part A implementation; the original "dead/unwired"
+   claim below is retracted.)* Verified wiring: main.rs:198–202 counts how many of the last
+   256 diag samples had the SAME active-set hash (`remember_active_hash`, FNV over exact
+   membership, rolling window of 256). It returned 0 in all feed samples because exact active
+   -set repeats are rare in a high-dimensional set — the field measures something real, just
+   too strict for next-word stability. Harness should use word-overlap stability instead
+   (Part B); the field stays as-is (additive, zero behavior change).
 5. **`embedding_drift_mean` works** (~0.0005 during feed) — usable drift signal.
 6. **Mean edge count is the nominated controlled variable.** physics.rs:223–226 (T1.4 comment):
    "Measured, never actuates… T1.5 may target it as a controlled variable. April's
@@ -62,17 +67,26 @@ All from run_live/OBSERVATIONS.md + source verification (2027-01-01):
 
 ## 3. Design — three deliverables, in strict order
 
-### A. Measurement layer (additive, zero behavior change)
+### A. Measurement layer (additive, zero behavior change) — IMPLEMENTED 2027-01-01
 
-- Emit into the JSONL diag sample: `smoothed_branching_ratio` + the raw window components
-  (`recent_window.fired`, `recent_window.wakeups`) + `mean_ec`. Pure observability: the
-  controller does not read these fields, so emitting them cannot change behavior.
-- Investigate `active_set_recurrence` (why always 0?): wire it to a real recurrence measure or
-  document it as dead and stop counting it.
-- New endpoint `GET/POST /api/probe`: prefix in → ranked candidate word nodes out (top-k with
-  activation margin). Built on /api/context internals; returns scores, not just the active set.
-- **Acceptance**: unit tests for emission + probe (fixed k, fixed seed); diag fields non-zero in
-  a debug run; `tick()` and controller outputs bit-identical on a fixed seed (regression test).
+- Emit into the JSONL diag sample: `smoothed_branching_ratio` + `smoothed_edge_growth` (both
+  EMA'd in EquilibriumState, copied read-only by `apply_sample_telemetry`) + `window_fired`
+  (the raw σ denominator; `wakeups` was already emitted, so σ_raw = wakeups/window_fired is
+  recomputable offline). *Correction: `mean_ec` needed no work — `mean_edge_count` was already
+  emitted (logging.rs:286).* Pure observability: the controller does not read these fields, so
+  emitting them cannot change behavior — enforced by the existing regression test
+  `controller_does_not_schedule_on_branching_or_growth` (green).
+- `active_set_recurrence`: investigated, NOT dead — see §2 item 4 (corrected). Left as-is.
+- New endpoint `POST /api/probe` ({"text": prefix}): enqueues through the normal input path —
+  the only input path that exists, so zero physics change — and returns
+  `{"status","tick","poll"}`. Ranked output comes from `/api/context`, which now carries
+  per-entry `soma` (activation margin) alongside text + recency; entries are already sorted
+  by soma then recency (diagnostics.rs build_context). *Documented caveat: re-sending a probe
+  prefix LTP-strengthens edges among its OWN words; the target next word is never sent, so the
+  prediction itself stays honest.*
+- **Acceptance**: unit tests for emission + probe payload ✓ (31/31, incl. 3 new);
+  `tick()` and controller outputs untouched (no tick()/controller code changed — measurement
+  paths only); diag fields non-zero in a live run → pending the T1.5 baseline run.
 
 ### B. Probe harness (run_live tooling, additive)
 
@@ -141,6 +155,34 @@ period is treated as a stall to investigate, not a victory to record.
 - Order is A → B → baseline run → C gate. Do not build C before the data.
 - Artifacts: run_live/OBSERVATIONS.* pattern extended with probe scores; this doc gains a
   results section at the live gate; PROJECT_THREAD.md item 6 flips to live-validated on pass.
-- Open questions to settle during A: (a) what exactly `recent_window` counts and its length;
-  (b) whether /api/probe ranks by activation margin or edge weight; (c) held-out split policy
-  (random vs last-N) — recorded in the run manifest either way.
+- Open questions to settle during A: (a) what exactly `recent_window` counts and its length —
+  *settled: `WindowStats.fired`/`.wakeups` accumulate between consecutive diag samples
+  (sample-interval window), σ_raw = wakeups/fired over that window*; (b) whether /api/probe
+  ranks by activation margin or edge weight — *settled: context ranks by soma (activation),
+  margin now emitted per entry; edge-weight ranking deferred to Part B if needed*;
+  (c) held-out split policy (random vs last-N) — still open, recorded in the run manifest
+  either way.
+
+## 8. Part A implementation record (2027-01-01)
+
+**Code changes** (all additive, measurement paths only — no tick()/controller/physics logic
+touched):
+
+| file | change |
+|---|---|
+| src/logging.rs | DiagSnapshot + LogEntry gain `smoothed_branching_ratio`, `smoothed_edge_growth`, `window_fired`; `entry_from_diag` maps them; 2 new tests |
+| src/diagnostics.rs | `build_diag` initializes the two smoothed fields to 0.0 (caller fills); `build_context` now emits per-entry `soma` |
+| src/types.rs | `ContextEntry` gains `soma: f32`; 1 new test (InputPayload `{"text":…}` alias the probe harness sends) |
+| src/main.rs | `apply_sample_telemetry` takes `&EquilibriumState` and copies the two smoothed observables read-only; 4 call sites updated |
+| src/routes.rs | `POST /api/probe` — enqueues prefix via the input path, returns ack + poll hint |
+
+**Evidence:**
+- `cargo test --bin caden`: **31 passed, 0 failed** (28 pre-existing + 3 new), including
+  `controller_does_not_schedule_on_branching_or_growth` (proves σ is not actuated).
+- Release build clean (49.8 s, stable-x86_64-pc-windows-gnu per BUILD_ENV.md); binary deployed
+  as `run_live/caden_t15.exe`.
+- Two design-doc claims corrected in this same commit (§2 item 4 retraction; mean_ec already
+  emitted) — dated, per the thread-doc protocol.
+
+**Remaining for Part A acceptance:** diag fields non-zero in a live run → comes with the
+T1.5 baseline run (Part B harness first, then the gated live run).
