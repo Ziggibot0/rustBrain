@@ -209,3 +209,25 @@ touched):
 
 **Remaining for Part A acceptance:** diag fields non-zero in a live run → comes with the
 T1.5 baseline run (Part B harness first, then the gated live run).
+## 9. Addendum (2027-01-01 evening): V2 ruler, edge readout, and what the data says about C
+
+Post-baseline same-day work (full record: run_live/T1_5_BASELINE.md "Follow-ups"
+section + PROJECT_THREAD.md entries):
+
+- **F1 — V2 disambiguation (fixed ruler)**: probe_v2.py (fixed 6.0 s window,
+  0.25 s polling, peak scoring, ever_seen tracking) re-ran the same 75 held-out
+  sentences under two stimulation arms (repeats=1, repeats=3). Result: still
+  zero — 1/75 noise-level soft sighting in the repeats=1 arm, 0/75 in the driven
+  arm. The zero signal is robust to ruler changes and stimulation intensity.
+- **F2 — Edge readout ruler**: /api/edges (e811d1a, read-only, physics-thread
+  serviced) answers "is the true successor among this word's outgoing edges, and
+  at what rank?" Live smoke: fed word "truth" has 1,043 outgoing edges and its
+  true successor "universally" is NOT among them; top edges are duplicate
+  initial-weight (0.1194) fan-out to garbage tokens (cleaner left punctuation
+  glued to words). The arena also mixes "w:" word nodes with bare-text legacy
+  nodes.
+- **F3 — Implication for §C**: two distinct problems — (a) idle quiescence,
+  (b) edge-structure junk. The pre-registered hover loop addresses (a) only.
+  Before building C: a successor-rank survey via /api/edges over the 75-probe
+  set + a fed-text control set, to establish whether (b) is universal or
+  split-specific. Measurement-first, per §3's ordering principle.

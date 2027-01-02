@@ -467,3 +467,18 @@
   differentiated. Also: idle node growth is maybe_neurogenesis (abstraction
   neurogenesis from spontaneous cofiring), not a leak. Brain left running
   (PID 20800, run_live) for harness work.
+- 2027-01-01 (Juniper): **T1.5 V2 disambiguation run: fixed ruler, still zero (17:08–17:24).**
+  The baseline graded the last ~6 s snapshot while responses live 0.7–3.6 s — ruler
+  mismatch suspected. probe_v2.py (fixed 6.0 s window, 0.25 s polls, PEAK scoring,
+  ever_seen) re-ran the same 75 held-out sentences (seed 20270101) in two arms via
+  t15_v2_driver.py: repeats=1 -> 1/75 noise-level soft sighting (rank 9, 'said.'
+  Percy Jackson; peak top-5 = 'only'/'who'/'to-day' at ~0.07); repeats=3 (driven)
+  -> 0/75 ever_seen despite larger context (5.23 vs 4.08). Zero signal robust to
+  ruler + stimulation intensity. Then built /api/edges edge-readout ruler (e811d1a,
+  33/33 tests) and smoke-tested: fed "truth" has 1,043 edges but true successor
+  "universally" is not among them; top edges = duplicate initial-weight fan-out to
+  garbage tokens (cleaner left punctuation glued); arena mixes "w:" + bare-text
+  legacy nodes; idle node growth = maybe_neurogenesis (known). Framing update: TWO
+  problems — (a) quiescence, (b) edge-structure junk; hover loop addresses (a) only.
+  Next (measurement-first): successor-rank survey over probe set + fed-text control.
+  Full record: run_live/T1_5_BASELINE.md Follow-ups; design doc §9 addendum.
