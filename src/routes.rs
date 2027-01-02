@@ -10,7 +10,7 @@ use axum::{
 use crossbeam_channel::Sender;
 use std::{
     sync::{
-        atomic::AtomicU32,
+        atomic::{AtomicU32, AtomicU64},
         Arc, Mutex,
     },
 };
@@ -18,7 +18,7 @@ use std::{
 use crate::books::{list_cleaned_books, read_book_sentences};
 use crate::constants::INDEX_HTML;
 use crate::types::{
-    ContextOutput, InputPayload, SensoryInput, SensoryPreview, Shared,
+    ContextOutput, EdgeReadoutPayload, InputPayload, SensoryInput, SensoryPreview, Shared,
 };
 
 pub(crate) fn build_router(
@@ -26,6 +26,7 @@ pub(crate) fn build_router(
     shared: Arc<Mutex<Shared>>,
     sensory_preview: Arc<Mutex<SensoryPreview>>,
     shared_tick: Arc<AtomicU32>,
+    edge_req_id: Arc<AtomicU64>,
 ) -> Router {
     Router::new()
         .route("/", get(|| async { Html(INDEX_HTML) }))
@@ -101,6 +102,39 @@ pub(crate) fn build_router(
                         active_count: state.active_count,
                         node_count: state.node_count,
                     })
+                }
+            }
+        }))
+        .route("/api/edges", post({
+            // T1.5 measurement route — read-only edge introspection. The request
+            // is queued in Shared; the physics thread answers it on its next tick
+            // (it owns the arena). Zero physics change: nothing here writes brain
+            // state.
+            let shared = shared.clone();
+            let edge_req_id = edge_req_id.clone();
+            move |Json(payload): Json<EdgeReadoutPayload>| {
+                let shared = shared.clone();
+                let edge_req_id = edge_req_id.clone();
+                async move {
+                    let req_id = edge_req_id.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    {
+                        let mut g = shared.lock().unwrap_or_else(|e| e.into_inner());
+                        g.edge_req = Some((req_id, payload.word.clone(), payload.target.clone()));
+                    }
+                    // Poll for the physics thread's answer (bounded ~3s).
+                    for _ in 0..150 {
+                        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                        let g = shared.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some((rid, v)) = &g.edge_resp {
+                            if *rid == req_id {
+                                return Json(v.clone());
+                            }
+                        }
+                    }
+                    Json(serde_json::json!({
+                        "status": "error",
+                        "message": "edge readout timeout (physics thread not answering)",
+                    }))
                 }
             }
         }))

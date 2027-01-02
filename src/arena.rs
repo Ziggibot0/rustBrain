@@ -421,3 +421,216 @@ pub(crate) unsafe fn region_sample(
         add_edge(node_ptr, node_count, edges, c, idx, w, 0.0, 1, false);
     }
 }
+
+// ── T1.5 measurement: edge readout ────────────────────────────────────
+// Read-only introspection of one word node's outgoing edges, backing the
+// /api/edges harness route. Pure read: no node or edge is created or
+// modified, no physics state touched. Ranks the (optional) target word
+// among the owner's outgoing edges by weight (descending) so a probe can
+// ask "does the weight structure know what followed this word?" without
+// driving any dynamics.
+
+/// Trim a query word exactly like the ingest path trims ingested words
+/// (main.rs input handling): keep alphanumerics and apostrophes.
+fn trim_query_word(w: &str) -> &str {
+    w.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'')
+}
+
+pub(crate) unsafe fn edge_readout(
+    node_ptr: *mut Node,
+    count: usize,
+    edge_ptr: *mut Edge,
+    feature_index: &HashMap<u64, usize>,
+    word: &str,
+    target: Option<&str>,
+    top_k: usize,
+) -> serde_json::Value {
+    let word = trim_query_word(word);
+    let key = hash64(format!("w:{}", word.to_lowercase()).as_bytes());
+    // Same dual lookup as the target: prefer "w:" word node, fall back to
+    // bare-text nodes (legacy arena contents).
+    let idx = match feature_index.get(&key) {
+        Some(&i) if i < count => i,
+        _ => match feature_index.get(&hash64(word.to_lowercase().as_bytes())) {
+            Some(&i) if i < count => i,
+            _ => {
+                return serde_json::json!({
+                    "status": "ok", "word": word, "found": false, "node_idx": null,
+                    "n_edges": 0, "top": [],
+                    "stats": {"max": 0.0, "mean": 0.0, "min": 0.0, "n_positive": 0},
+                    "target": null,
+                });
+            }
+        }
+    };
+    let n = &*node_ptr.add(idx);
+    let off = n.edge_offset as usize;
+    let ec = n.edge_count as usize;
+
+    // (weight, target_idx, compartment, eligibility) per outgoing edge
+    let mut entries: Vec<(f32, usize, u8, f32)> = Vec::with_capacity(ec);
+    for i in 0..ec {
+        let e = &*edge_ptr.add(off + i);
+        entries.push((e.weight, edge_idx(e.target), edge_compartment(e.target), e.eligibility));
+    }
+    entries.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+
+    let (max_w, min_w, mean_w, n_pos) = if ec > 0 {
+        let mut mx = f32::NEG_INFINITY;
+        let mut mn = f32::INFINITY;
+        let mut sum = 0.0f64;
+        let mut pos = 0usize;
+        for &(w, _, _, _) in &entries {
+            if w.is_finite() {
+                mx = mx.max(w);
+                mn = mn.min(w);
+                sum += w as f64;
+                if w > 0.0 { pos += 1; }
+            }
+        }
+        (mx, mn, (sum / ec as f64) as f32, pos)
+    } else {
+        (0.0, 0.0, 0.0, 0)
+    };
+
+    let node_text = |i: usize| -> String {
+        if i >= count { return String::new(); }
+        let t = &*node_ptr.add(i);
+        String::from_utf8_lossy(&t.text[..(t.text_len as usize).min(TEXT_LEN)]).into_owned()
+    };
+
+    let top: Vec<serde_json::Value> = entries.iter().take(top_k).map(|&(w, ti, comp, el)| {
+        serde_json::json!({
+            "target": node_text(ti), "target_idx": ti,
+            "weight": w, "compartment": comp, "eligibility": el,
+        })
+    }).collect();
+
+    let target_out = target.and_then(|t| {
+        let t = trim_query_word(t);
+        let tkey = hash64(format!("w:{}", t.to_lowercase()).as_bytes());
+        // Prefer the "w:" word node; fall back to a bare-text node (the arena
+        // also contains legacy/older nodes whose text is the bare word).
+        let tidx = match feature_index.get(&tkey) {
+            Some(&i) => i,
+            None => *feature_index.get(&hash64(t.to_lowercase().as_bytes()))?,
+        };
+        // Rank among ALL outgoing edges (both compartments), weight desc.
+        // Not-in-list -> found=false, rank = n_edges + 1.
+        let (rank, weight, el, comp, found) =
+            match entries.iter().position(|&(_, ti, _, _)| ti == tidx) {
+                Some(p) => (p + 1, entries[p].0, entries[p].3, entries[p].2, true),
+                None => (ec + 1, 0.0, 0.0, 255, false),
+            };
+        Some(serde_json::json!({
+            "word": t, "found": found, "rank": rank, "n_edges": ec,
+            "weight": weight, "eligibility": el, "compartment": comp,
+        }))
+    });
+
+    serde_json::json!({
+        "status": "ok", "word": word, "found": true, "node_idx": idx,
+        "n_edges": ec, "top": top,
+        "stats": {"max": max_w, "mean": mean_w, "min": min_w, "n_positive": n_pos},
+        "target": target_out,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{BrainConfig, CFG};
+
+    /// T1.5 edge readout: ranks the target among the owner's outgoing edges
+    /// by weight, reports stats, and handles missing words/edges honestly.
+    /// Pure read — the arena contents are unchanged by the call.
+    #[test]
+    fn edge_readout_ranks_target_and_is_read_only() {
+        let _ = CFG.get_or_init(BrainConfig::new);
+        let dir = std::env::temp_dir()
+            .join(format!("rustbrain_edge_readout_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut arena = Arena::open(
+            dir.join("brain.bin").to_str().unwrap(),
+            dir.join("edges.bin").to_str().unwrap(),
+        ).unwrap();
+
+        let (alpha, beta, gamma, delta) = unsafe {
+            let a = arena.alloc(text_to_pos("alpha"), "w:alpha", hash64(b"w:alpha"), MOD_TEXT);
+            let b = arena.alloc(text_to_pos("beta"), "w:beta", hash64(b"w:beta"), MOD_TEXT);
+            let g = arena.alloc(text_to_pos("gamma"), "w:gamma", hash64(b"w:gamma"), MOD_TEXT);
+            let d = arena.alloc(text_to_pos("delta"), "w:delta", hash64(b"w:delta"), MOD_TEXT);
+            // alpha -> beta strong successor; alpha -> gamma weak; delta unwired
+            add_edge(arena.node_ptr(), arena.count, &mut arena.edges, a, b, 0.5, 0.0, 0, false);
+            add_edge(arena.node_ptr(), arena.count, &mut arena.edges, a, g, 0.01, 0.0, 0, false);
+            (a, b, g, d)
+        };
+
+        // Strong successor ranks 1
+        let v = unsafe {
+            edge_readout(arena.node_ptr(), arena.count, arena.edges.ptr(),
+                         &arena.feature_index, "alpha", Some("beta"), 10)
+        };
+        assert_eq!(v["found"], true);
+        assert_eq!(v["n_edges"], 2);
+        assert_eq!(v["target"]["found"], true);
+        assert_eq!(v["target"]["rank"], 1);
+        // Stored weight goes through saturate_weight: tanh(0.5, cap=1.0)
+        let expected_w = (0.5f32).tanh();
+        assert!((v["target"]["weight"].as_f64().unwrap() as f32 - expected_w).abs() < 1e-6);
+        assert_eq!(v["top"][0]["target"], "w:beta");
+        assert_eq!(v["stats"]["n_positive"], 2);
+        assert!((v["stats"]["max"].as_f64().unwrap() as f32 - expected_w).abs() < 1e-6);
+
+        // Weak successor ranks 2
+        let v2 = unsafe {
+            edge_readout(arena.node_ptr(), arena.count, arena.edges.ptr(),
+                         &arena.feature_index, "alpha", Some("gamma"), 10)
+        };
+        assert_eq!(v2["target"]["found"], true);
+        assert_eq!(v2["target"]["rank"], 2);
+
+        // Known word, no edge from alpha -> found=false, rank = n+1
+        let v3 = unsafe {
+            edge_readout(arena.node_ptr(), arena.count, arena.edges.ptr(),
+                         &arena.feature_index, "alpha", Some("delta"), 10)
+        };
+        assert_eq!(v3["target"]["found"], false);
+        assert_eq!(v3["target"]["rank"], 3);
+
+        // Unknown word -> found=false
+        let v4 = unsafe {
+            edge_readout(arena.node_ptr(), arena.count, arena.edges.ptr(),
+                         &arena.feature_index, "zeta", None, 10)
+        };
+        assert_eq!(v4["found"], false);
+
+        // No target requested -> target=null, stats still reported
+        let v5 = unsafe {
+            edge_readout(arena.node_ptr(), arena.count, arena.edges.ptr(),
+                         &arena.feature_index, "alpha", None, 10)
+        };
+        assert!(v5["target"].is_null());
+        assert_eq!(v5["n_edges"], 2);
+
+        // Read-only: edge counts unchanged after all readouts
+        assert_eq!(unsafe { (*arena.node_ptr().add(alpha)).edge_count }, 2);
+        assert_eq!(unsafe { (*arena.node_ptr().add(beta)).edge_count }, 0);
+
+        // Bare-text node (legacy convention): owner lookup falls back to the
+        // bare-word key when no "w:" node exists.
+        let lone = unsafe {
+            arena.alloc(text_to_pos("lone"), "lone", hash64(b"lone"), MOD_TEXT)
+        };
+        let v6 = unsafe {
+            edge_readout(arena.node_ptr(), arena.count, arena.edges.ptr(),
+                         &arena.feature_index, "lone", None, 10)
+        };
+        assert_eq!(v6["found"], true);
+        assert_eq!(v6["node_idx"].as_u64().unwrap() as usize, lone);
+        let _ = gamma;
+        let _ = delta;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

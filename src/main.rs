@@ -47,7 +47,7 @@ use std::{
     io,
     net::SocketAddr,
     sync::{
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         Arc, Mutex,
     },
     time::Duration,
@@ -78,8 +78,10 @@ async fn main() -> io::Result<()> {
 
     let sleep_flag = Arc::new(AtomicBool::new(false));
     let shared_tick = Arc::new(AtomicU32::new(0));
+    let edge_req_id = Arc::new(AtomicU64::new(0));
     let shared = Arc::new(Mutex::new(Shared {
         context: vec![], active_count: 0, node_count: arena.count,
+        edge_req: None, edge_resp: None,
     }));
     let sensory_preview = Arc::new(Mutex::new(SensoryPreview::default()));
 
@@ -89,6 +91,7 @@ async fn main() -> io::Result<()> {
     // ── HTTP server ──────────────────────────────────────────────────
     let app = build_router(
         tx.clone(), shared.clone(), sensory_preview.clone(), shared_tick.clone(),
+        edge_req_id.clone(),
     );
 
     let addr: SocketAddr = "0.0.0.0:7070".parse().unwrap();
@@ -522,6 +525,22 @@ async fn main() -> io::Result<()> {
                 }
             } // end if let Ok(sensory)
 
+            // ── T1.5 edge readout (measurement only) ─────────────────
+            // Answer any pending /api/edges request from the HTTP side. Pure
+            // read of the arena — no node/edge created or modified. Runs
+            // every tick so readout latency is one tick.
+            if let Some((req_id, word, target)) = {
+                let mut g = shared_phys.lock().unwrap_or_else(|e| e.into_inner());
+                g.edge_req.take()
+            } {
+                let v = unsafe {
+                    edge_readout(arena.node_ptr(), arena.count, arena.edges.ptr(),
+                                 &arena.feature_index, &word, target.as_deref(), 10)
+                };
+                let mut g = shared_phys.lock().unwrap_or_else(|e| e.into_inner());
+                g.edge_resp = Some((req_id, v));
+            }
+
             // ── Advance tick ─────────────────────────────────────────
             // The biological clock never stops, even during idle. Every
             // tick runs the full physics: spontaneous activity, decay,
@@ -678,12 +697,12 @@ async fn main() -> io::Result<()> {
                 }
 
                 {
+                    // Field assignment (not whole-struct replace) so pending
+                    // edge-readout request/answer survive the context update.
                     let mut g = shared_phys.lock().unwrap_or_else(|e| e.into_inner());
-                    *g = Shared {
-                        context: ctx,
-                        active_count: active.len(),
-                        node_count: arena.count,
-                    };
+                    g.context = ctx;
+                    g.active_count = active.len();
+                    g.node_count = arena.count;
                 }
                 last_ctx = tick_n;
             }

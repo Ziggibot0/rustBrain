@@ -387,6 +387,16 @@ pub(crate) struct InputPayload {
     pub(crate) sentence: String,
 }
 
+/// T1.5 measurement payload for /api/edges — read-only edge introspection.
+/// `target` is optional: when present the server ranks it among the owner
+/// word's outgoing edges (by weight, descending).
+#[derive(Deserialize)]
+pub(crate) struct EdgeReadoutPayload {
+    pub(crate) word: String,
+    #[serde(default)]
+    pub(crate) target: Option<String>,
+}
+
 #[cfg(test)]
 mod t15_tests {
     use super::*;
@@ -397,6 +407,17 @@ mod t15_tests {
     fn input_payload_accepts_text_alias() {
         let p: InputPayload = serde_json::from_str(r#"{"text":"hello world"}"#).unwrap();
         assert_eq!(p.sentence, "hello world");
+    }
+
+    /// /api/edges harness sends {"word": ..., "target": ...}; target is optional.
+    #[test]
+    fn edge_readout_payload_target_is_optional() {
+        let p: EdgeReadoutPayload = serde_json::from_str(r#"{"word":"alice"}"#).unwrap();
+        assert_eq!(p.word, "alice");
+        assert!(p.target.is_none());
+        let p2: EdgeReadoutPayload =
+            serde_json::from_str(r#"{"word":"alice","target":"said"}"#).unwrap();
+        assert_eq!(p2.target.as_deref(), Some("said"));
     }
 }
 
@@ -420,6 +441,12 @@ pub(crate) struct Shared {
     pub(crate) context: Vec<ContextEntry>,
     pub(crate) active_count: usize,
     pub(crate) node_count: usize,
+    /// T1.5 measurement: pending edge-readout request (req_id, word, target).
+    /// Set by the /api/edges handler, taken and answered by the physics thread.
+    pub(crate) edge_req: Option<(u64, String, Option<String>)>,
+    /// T1.5 measurement: latest edge-readout answer, keyed by req_id.
+    /// The handler polls for its own id; stale answers are overwritten.
+    pub(crate) edge_resp: Option<(u64, serde_json::Value)>,
 }
 
 /// Live sensory preview — current text being processed.
