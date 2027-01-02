@@ -45,6 +45,39 @@
   becomes a historical artifact, not a starting point — acceptable, it was sick).
 - **First public artifact**: technical report / arXiv short paper with the milestone numbers.
 
+## T1.6 — The Reading Pile: open-system diet + hierarchical language (Sean's zoom-out, 01-02)
+- **What**: two moves, both from Sean's zoom-out (the planning session queued in the T1.5 record).
+  (a) INPUT — stop feeding isolated sentences; give the brain a "reading pile": a rotating corpus
+  it can pick up at any time, kept fresh (top up new material once it's read what's there),
+  repetition-capped (~5 reads/book, then force a different book, revisit after a few others) to
+  avoid overfitting. (b) OUTPUT — model language hierarchically: predict the IDEA, retrieve the
+  phrase, then say the next word in that phrase. Sean on himself: "i do it by predicting ideas,
+  then finding phrases for those ideas, and then saying the next word in that phrase."
+- **Why**: the brain is an open system — constant input/output every tick is what being alive
+  means; it rots without stimulation. This targets the measured quiescence gap (8.9% firing under
+  feed vs ~0% isolated) by supplying a diet instead of the C hover loop's self-sustenance ("like
+  asking it to hold its breath"). rustBrain's edge is association (T1.1 concept-surfacing), so
+  idea-level prediction plays to its architecture instead of fighting it with autoregressive
+  next-word.
+- **Trial**: feed a fresh rotating diet; measure sustained activity (firing in the 5-10% band? σ?)
+  + an idea-level signal (does the right concept cluster surface?) with next-word as a canary.
+  Compare vs the isolated-feeding baseline. The successor-rank survey (already planned) feeds the
+  phrase/word-realization half.
+- **Dependencies**: the ingest door (POST /input / kinetic_pipeline ingest_text); a pile manager
+  (freshness + read-count + rotation); edge/activation readouts for idea-level scoring.
+- **Effort**: trial = days once the pile manager exists. **Risk**: medium — the diet may not fix
+  quiescence if it's a dynamics problem, not a supply problem (the C hover loop tests that axis in
+  parallel).
+- **Honest caveats (Juniper)**: "ADHD comes from stimulation deprivation" is NOT established —
+  don't build the justification on it. "Next-word prediction is wrong" overstates — LLMs produce
+  coherent language via next-word alone; the defensible claim is it's the wrong metric for THIS
+  architecture. "Predict the idea" needs operationalizing — no explicit idea units; measure
+  concept-cluster activation.
+- **First public artifact**: tech-report section / demo — "a brain that reads a rotating diet and
+  predicts ideas, not words."
+- **Status**: RECORDED 2027-01-02 (Sean's zoom-out; trial design pending refinement). PARALLEL to
+  the C hover loop — both run; T1.6 tests the diet axis, C tests the self-sustenance axis.
+
 ## T2 — Limbic Daemon Under an LLM (product face)
 - **What**: rustBrain runs persistently; exposes affect/novelty/DA state over HTTP (:7070); an LLM
   agent (Hermes, n8n, llama-server clients) queries it and uses state to bias sampling temperature,

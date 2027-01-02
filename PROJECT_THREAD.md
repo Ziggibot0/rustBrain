@@ -482,3 +482,23 @@
   problems — (a) quiescence, (b) edge-structure junk; hover loop addresses (a) only.
   Next (measurement-first): successor-rank survey over probe set + fed-text control.
   Full record: run_live/T1_5_BASELINE.md Follow-ups; design doc §9 addendum.
+- 2027-01-02 (Sean + Juniper): **Zoom-out planning session — Sean's open-system diet +
+  hierarchical-language ideas recorded as parallel trajectory T1.6 (the reading pile).**
+  Sean pushed back on the C hover loop: the brain is an open system ("a system of constant
+  input and output with every tick"), so asking it to hover with no input is "like asking it
+  to hold its breath" — it rots without stimulation (solitary-confinement analogy). His fix: a
+  DIET — a reading pile of books it can pick up anytime, kept fresh (top up when read out),
+  repetition-capped (~5 reads/book then rotate, revisit after a few others) to avoid overfitting.
+  Second idea: language is produced hierarchically — predict the IDEA, find the phrase, then say
+  the next word in that phrase (his own experience: "i do it by predicting ideas, then finding
+  phrases for those ideas, and then saying the next word in that phrase"), not flat next-word.
+  Juniper assessment: both land. Open-system/diet matches the measured quiescence gap (8.9% under
+  feed vs ~0% isolated) and addresses it without the hover loop's self-sustenance. Hierarchical
+  production is real (concept→form in speech-production models) and plays to rustBrain's
+  associative edge (T1.1 concept-surfacing). Two honest pushbacks recorded: (1) "ADHD comes from
+  stimulation deprivation" is NOT established — don't lean on it; (2) "next-word prediction is
+  wrong" overstates — LLMs produce coherent language via next-word alone; the defensible claim is
+  next-word is the wrong METRIC for rustBrain's associative architecture. Also flagged: "predict
+  the idea" needs operationalizing (no explicit idea units; measure concept-cluster activation).
+  Decision: record as trajectory T1.6, design a trial, KEEP all other trials (successor-rank
+  survey + C hover loop still run — parallel axes, not replacements). Full record: TRAJECTORIES.md T1.6.
