@@ -451,4 +451,19 @@
   notes (verified 01-01): computational storage drives (ScaleFlux CSD = 8-core ARM + compute
   engines in the controller ASIC; Samsung SmartSSD = FPGA) compute in the IO path; TCAM-SSD =
   search inside the NAND arrays (research); CXL compute storage (WIO) = WASM actors over a
-  coherent memory region. Only relevant if edge-scan/aggregation work is ever pushed to the drive.
+  coherent memory region. Only relevant if edge-scan/aggregation work is ever pushed to the drive.- 2027-01-01 (Juniper): **C-gate measurement infra: /api/edges edge readout (commit e811d1a).**
+  Before building the hover loop, built the ruler for edge structure: read-only
+  introspection of one word node's outgoing edges (rank target by weight desc,
+  top-K, stats max/mean/min/n_positive, eligibility+compartment per edge). Physics
+  thread answers requests next tick (it owns the arena); context snapshot switched
+  from whole-struct replace to field-assign so readout state survives. 33/33 tests.
+  Live smoke on post-T1.4 brain (60,300 nodes) — three findings: (1) arena mixes
+  'w:' word nodes with bare-text legacy nodes (readout does dual lookup); (2) the
+  true successor 'universally' of a fed 'truth' is NOT among its 1,043 outgoing
+  edges (rank 1044/1043) — first direct evidence the weight structure lacks
+  sequential links even for fed text; (3) top edges are duplicate initial-weight
+  (0.1194) fan-out to garbage tokens (w:opinion,', w:reversion--you, w:undulation)
+  — corpus cleaner left punctuation/concatenations, and edges never Hebbian-
+  differentiated. Also: idle node growth is maybe_neurogenesis (abstraction
+  neurogenesis from spontaneous cofiring), not a leak. Brain left running
+  (PID 20800, run_live) for harness work.
