@@ -3,7 +3,7 @@
 > Master thread document. Maintained by Juniper (Hermes agent, profile `deidre`).
 > Purpose: this project never goes silent again. Status, next actions, and decisions live here.
 > This file travels with the folder. Companions: `TRAJECTORIES.md`, `DEPENDENCIES.md`.
-> Last updated: 2027-01-01 by Juniper.
+> Last updated: 2027-01-02 by Juniper.
 
 ## Identity
 - **What it is**: a self-organizing text-emergence engine — a spiking brain on CPU, no backprop,
@@ -182,6 +182,29 @@
    April rule inviolate) → implement → re-measure with the same harness.** Infra note 01-01:
    external-SSD snapshot/reflash workflow PARKED until first snapshot-worthy experiment
    (decision log 01-01).
+   **Successor-rank survey 01-02 (RECON/T1_5_successor_survey_20270102.md): DONE — the
+   flat next-word metric fails on the WEIGHT STRUCTURE itself, not just the dynamic
+   readout. 1,475 unique bigrams (fed 300, seed 20270102, books[0:8] GE≤3255; holdout
+   1,175, same 75 probe sentences), read-only /api/edges, 0 query errors. Successor
+   edge found in only 31% (fed) / 51% (holdout); when found: weak (median weight
+   0.037/0.050 vs fan-out 0.119) and buried (median rank ~3,400/~3,100; top-10 hits
+   0/94 fed, 2/601 holdout). Edge presence tracks corpus bigram frequency, NOT
+   fed-ness (holdout > fed; function words dominate found edges) → NOT a
+   sequential-learning signature. Median word's strongest edge is still the initial
+   fan-out weight (0.1194, never strengthened); 78% of top-5 edges are initial-weight
+   fan-out to semantic neighbors — the top of the list is associations, never what
+   followed. Punctuation is NOT the main junk (1.3% of top-5; corrects the 01-01
+   smoke emphasis). Verdict: Part B zero is overdetermined (quiescence + structure);
+   the C hover loop CANNOT fix next-word (access ≠ structure) — keep it only as a
+   sustained-activity experiment; T1.6's idea-level (concept-cluster) metric becomes
+   the primary signal, data-backed (Sean's "wrong METRIC" pushback, structurally
+   proven). New mechanism question surfaced: why does edge formation never create or
+   strengthen sequential links? Next: (1) repeated-sentence edge-formation probe —
+   feed the same sentence repeatedly, measure successor-edge weight/rank before vs
+   after (does repetition strengthen anything? = exactly T1.6's repetition lever);
+   (2) T1.6 diet-trial design with idea-level primary (01-02 decision: "design a
+   trial"). Brain still running (PID 18476, run_live, port 7070, 60,379 nodes, idle
+   active_count 0 — quiescent).**
 7. [ ] T0 push (after #1), then pick T2 (limbic daemon) or T3 (forkable memory) as the product
    face of T1.
 
@@ -502,3 +525,21 @@
   the idea" needs operationalizing (no explicit idea units; measure concept-cluster activation).
   Decision: record as trajectory T1.6, design a trial, KEEP all other trials (successor-rank
   survey + C hover loop still run — parallel axes, not replacements). Full record: TRAJECTORIES.md T1.6.
+- 2027-01-02 (Juniper): **Successor-rank survey executed — the queued measurement-first step.
+  Verdict: the flat next-word metric fails on the WEIGHT STRUCTURE itself. 1,475 unique
+  bigrams (fed 300 seed 20270102 + holdout 1,175), read-only /api/edges, 0 errors. Successor
+  edge found 31% (fed) / 51% (holdout); when found, median rank ~3,000+, top-10 hits 0/94 and
+  2/601; successor weights ~⅓–⅖ of fan-out; 78% of top-5 edges are initial-weight (0.1194)
+  fan-out; the median word's strongest edge is STILL the fan-out weight (never strengthened).
+  Edge presence tracks bigram frequency, not fed-ness (holdout > fed) → successor edges are
+  not a sequential-learning signature. Punctuation is not the main junk (1.3%) — correcting
+  the 01-01 smoke emphasis; the junk is initial-weight semantic fan-out. Consequences: (1) the
+  C hover loop cannot fix next-word (access ≠ structure) — demoted to sustained-activity
+  experiment only; (2) T1.6's idea-level concept-cluster metric becomes the primary signal,
+  data-backed — Sean's "next-word is the wrong METRIC" pushback is now structurally proven;
+  (3) new mechanism question: why does edge formation never create/strengthen sequential
+  links? Decisive cheap probe queued: repeated-sentence feeding → does the successor edge
+  strengthen at all? (= exactly T1.6's ~5-reads/book repetition lever). Artifacts:
+  RECON/T1_5_successor_survey_20270102.md + SURVEY_RESULTS.jsonl + SURVEY_SUMMARY.json +
+  survey_successors.py (RECON/ twins of run_live/ copies; baseline twin updated same pass).
+  Brain left running: PID 18476, run_live/, port 7070, 60,379 nodes, idle active_count 0.

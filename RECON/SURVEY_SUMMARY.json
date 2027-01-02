@@ -1,0 +1,74 @@
+{
+  "seed_fed": 20270102,
+  "holdout_source": "PROBE_RESULTS.jsonl (seed 20270101)",
+  "arms": [
+    {
+      "arm": "fed",
+      "unique_pairs": 300,
+      "total_occurrences": 307,
+      "query_errors": 0,
+      "owner_node_found_rate": 1.0,
+      "successor_node_exists_rate": 1.0,
+      "successor_edge_found_rate": 0.31333333333333335,
+      "of_owner_found": {
+        "successor_edge_found_rate": 0.31333333333333335
+      },
+      "rank_when_found": {
+        "n": 94,
+        "median": 3422,
+        "p25": 1720,
+        "p75": 7457,
+        "frac_le_10": 0.0,
+        "frac_le_100": 0.0425531914893617,
+        "frac_le_1000": 0.19148936170212766
+      },
+      "owner_n_edges": {
+        "median": 3603,
+        "mean": 5544.656666666667
+      },
+      "top5_composition": {
+        "mean_punct_fraction": 0.014,
+        "mean_initial_weight_fraction": 0.7813333333333333,
+        "top1_punct_rate": 0.013333333333333334
+      },
+      "target_weight_vs_owner_max": {
+        "median_ratio": 0.26691313560769986,
+        "frac_ge_half": 0.2978723404255319
+      }
+    },
+    {
+      "arm": "holdout",
+      "unique_pairs": 1175,
+      "total_occurrences": 1255,
+      "query_errors": 0,
+      "owner_node_found_rate": 1.0,
+      "successor_node_exists_rate": 0.9957446808510638,
+      "successor_edge_found_rate": 0.5114893617021277,
+      "of_owner_found": {
+        "successor_edge_found_rate": 0.5114893617021277
+      },
+      "rank_when_found": {
+        "n": 601,
+        "median": 3074,
+        "p25": 915,
+        "p75": 9045,
+        "frac_le_10": 0.0033277870216306157,
+        "frac_le_100": 0.04159733777038269,
+        "frac_le_1000": 0.2562396006655574
+      },
+      "owner_n_edges": {
+        "median": 2590,
+        "mean": 5226.706382978723
+      },
+      "top5_composition": {
+        "mean_punct_fraction": 0.013446808510638298,
+        "mean_initial_weight_fraction": 0.768,
+        "top1_punct_rate": 0.011063829787234043
+      },
+      "target_weight_vs_owner_max": {
+        "median_ratio": 0.38984678643929915,
+        "frac_ge_half": 0.3810316139767055
+      }
+    }
+  ]
+}
